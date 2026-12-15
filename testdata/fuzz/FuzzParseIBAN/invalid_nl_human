@@ -1,0 +1,2 @@
+go test fuzz v1
+string("IBAN NL00 TEST 0000 0000 00")
