@@ -46,7 +46,7 @@ Use `camt.DefaultFormats()`, `camt.FormatByXMLNS(xmlns)`, or `camt.FormatByMsgID
 - `Subunits() int` returns the currency's minor-unit exponent (`2` for EUR, `0` for JPY, `3` for KWD).
 - `IsZero()`, `IsNegative()`, `IsPositive()`, and `Equals(other)` compare exact values.
 
-Trailing fractional zeros beyond the currency's subunit precision (such as `18.150` EUR) are accepted. Non-zero excess precision, unknown currency codes, scientific notation, and `int64` overflows return `ErrInvalidAmount`.
+Fractional digits beyond the currency's subunit precision (such as `18.150` or `12.345` EUR) are rounded half away from zero in exact base-10 arithmetic, matching PHP `moneyphp/money`. Unknown currency codes, scientific notation, and `int64` overflows return `ErrInvalidAmount`.
 
 ## IBAN validation
 

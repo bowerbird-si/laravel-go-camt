@@ -400,6 +400,15 @@ func (r *Reader) decodeBytes(data []byte) (*Message, error) {
 }
 
 func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, error) {
+	if r.strictValidation {
+		for _, child := range node.children {
+			switch child.name.Local {
+			case "MsgId", "CreDtTm", "MsgRcpt", "MsgPgntn", "OrgnlBizQry", "AddtlInf":
+			default:
+				return GroupHeader{}, newParseError(ErrInvalidMessage, "GrpHdr", child.name.Local)
+			}
+		}
+	}
 	msgIDNode := node.child("MsgId")
 	creDtTmNode := node.child("CreDtTm")
 	if r.strictValidation && (msgIDNode == nil || strings.TrimSpace(msgIDNode.textValue()) == "") {
@@ -641,9 +650,16 @@ func (r *Reader) decodeRecordStream(
 			rec.Entries = append(rec.Entries, entry)
 			entryIdx++
 
+		case "RptgSeq", "RptgSrc", "RltdAcct", "Intrst", "TxsSummry":
+			// Valid ISO 20022 record elements not extracted by genkgo/camt are skipped safely.
+			if err := xr.skipSubtree(); err != nil {
+				return Record{}, err
+			}
+
 		default:
-			// Other valid ISO 20022 record elements not extracted by genkgo/camt
-			// (such as RptgSrc, TxsSummry, RltdAcct, Intrst, etc.) are skipped safely.
+			if r.strictValidation {
+				return Record{}, newRecordParseError(ErrInvalidMessage, format.recordTag, elemStart.Name.Local, recIdx, -1)
+			}
 			if err := xr.skipSubtree(); err != nil {
 				return Record{}, err
 			}

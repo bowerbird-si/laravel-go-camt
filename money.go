@@ -47,10 +47,10 @@ func NewMoney(minorUnits int64, currency string) (Money, error) {
 // currency code into exact minor units, negating the result when indicator is
 // Debit ("DBIT"). Zero floating-point operations are used.
 //
-// Trailing fractional zeros beyond the currency's ISO 4217 subunit precision
-// are accepted (for example "18.150" EUR -> 1815), while non-zero excess
-// fractional digits, non-ASCII characters, unknown currencies, and int64
-// overflows return ErrInvalidAmount.
+// Fractional digits beyond the currency's ISO 4217 subunit precision are
+// rounded half away from zero in exact base-10 arithmetic (matching PHP
+// moneyphp/money DecimalMoneyParser). Unknown currencies, non-decimal strings,
+// and int64 overflows return ErrInvalidAmount.
 //
 // Mirrors PHP Genkgo\Camt\Util\MoneyFactory::create().
 func ParseMoney(decimal string, currency string, indicator CreditDebitIndicator) (Money, error) {
@@ -100,12 +100,12 @@ func ParseMoney(decimal string, currency string, indicator CreditDebitIndicator)
 		return Money{}, newParseError(ErrInvalidAmount, "Amt", "value")
 	}
 
-	// Trim trailing zeros beyond currency subunits; reject non-zero precision loss.
+	// Exact base-10 half-away-from-zero rounding when fractional digits exceed
+	// currency subunits (matching PHP moneyphp/money DecimalMoneyParser).
+	roundUp := false
 	if len(fracPart) > subunits {
-		for i := subunits; i < len(fracPart); i++ {
-			if fracPart[i] != '0' {
-				return Money{}, newParseError(ErrInvalidAmount, "Amt", "precision")
-			}
+		if fracPart[subunits] >= '5' {
+			roundUp = true
 		}
 		fracPart = fracPart[:subunits]
 	}
@@ -137,6 +137,12 @@ func ParseMoney(decimal string, currency string, indicator CreditDebitIndicator)
 		if !addDigit(d) {
 			return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
 		}
+	}
+	if roundUp {
+		if mag >= maxNeg {
+			return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
+		}
+		mag++
 	}
 
 	if indicator == Debit {

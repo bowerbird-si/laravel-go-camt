@@ -29,8 +29,8 @@ Diagnose common `laravel-go-camt` errors, sentinel checks, XML limit rejections,
 ## `ErrInvalidAmount` on valid-looking numbers
 
 - **Symptom:** `errors.Is(err, camt.ErrInvalidAmount)` is true on an `<Amt>` element.
-- **Cause:** Either the `Ccy` attribute is missing or not a known uppercase ISO 4217 code, the amount contains non-zero fractional digits beyond the currency's subunit precision (such as `10.125` EUR or `10.5` JPY), the text uses scientific notation, or the scaled value overflows `int64`.
-- **Fix:** Inspect `pe.Element()` and `pe.Field()` (`"Ccy"`, `"precision"`, `"overflow"`, or `"value"`). Trailing zeros beyond subunit precision (such as `18.150` EUR) are accepted automatically.
+- **Cause:** Either the `Ccy` attribute is missing or not a known uppercase ISO 4217 code, the text is empty or uses scientific notation, or the scaled value overflows `int64`.
+- **Fix:** Inspect `pe.Element()` and `pe.Field()` (`"Ccy"`, `"overflow"`, or `"value"`). Fractional digits beyond subunit precision (such as `18.150` or `12.345` EUR) are rounded half away from zero automatically.
 
 ## `ErrInvalidIBAN` on account numbers
 

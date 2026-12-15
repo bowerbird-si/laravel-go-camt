@@ -52,7 +52,7 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
 - **Threat:** Converting decimal amounts through `float64` loses precision on large values or produces scientific notation (e.g. `1e-5`), corrupting financial amounts or signs.
 - **Mitigation:**
   - Parse `<Amt Ccy="...">` strings purely as exact base-10 integers and fractional digits; zero `float64` operations exist in money parsing or representation.
-  - Validate the 3-letter ISO 4217 currency code against the embedded ISO 4217 subunit table, trim only trailing fractional zeros beyond the currency's subunit precision, reject non-zero excess precision, and check for signed `int64` overflow on every digit step.
+  - Validate the 3-letter ISO 4217 currency code against the embedded ISO 4217 subunit table, round excess fractional digits half away from zero in exact base-10 arithmetic (matching `moneyphp/money`), and check for signed `int64` overflow on every step.
   - Apply `DBIT` negation directly to the exact integer amount, normalizing `-0` to `0`.
 
 ### 3.5 Invalid dates, datetimes, and IBANs

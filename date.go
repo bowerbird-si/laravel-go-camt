@@ -5,6 +5,20 @@ import (
 	"time"
 )
 
+// ParseDate parses an ISO 20022 date (YYYY-MM-DD) or datetime
+// (YYYY-MM-DDTHH:MM:SS[.fractional][Z|±HH:MM]). Dates and naive datetimes
+// without a timezone offset are interpreted in UTC.
+// Mirrors PHP Genkgo\Camt\Decoder\Date::decode().
+func ParseDate(raw string) (time.Time, error) {
+	return parseCAMTDate(raw, "", "Date")
+}
+
+// ParseDateWithLayout parses a date string using a custom Go time layout in UTC.
+// Mirrors PHP Genkgo\Camt\Decoder\Date::fromFormat().
+func ParseDateWithLayout(raw, layout string) (time.Time, error) {
+	return parseCAMTDate(raw, layout, "Date")
+}
+
 // parseCAMTDate parses an ISO 20022 date (YYYY-MM-DD) or datetime
 // (YYYY-MM-DDTHH:MM:SS[.fractional][Z|±HH:MM]), or a custom Go time layout when
 // layout is non-empty. Dates and naive datetimes without a timezone offset are

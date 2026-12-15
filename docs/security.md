@@ -35,7 +35,7 @@ Streams passed to `ReadReader` or `Importer.ParseUpload` are wrapped with `io.Li
 ### Financial integrity
 
 - Monetary amounts are parsed with exact base-10 integer arithmetic into `int64` ISO 4217 minor units (`Money`). No floating-point math is used.
-- Overflow, unknown currencies, and non-zero excess fractional digits return `ErrInvalidAmount`.
+- Overflow, unknown currencies, and malformed decimal strings return `ErrInvalidAmount`.
 - Dates validate calendar bounds strictly (`ErrInvalidDate`).
 - IBANs verify ISO 13616 country lengths and ISO 7064 mod-97-10 checksums (`ErrInvalidIBAN`).
 
