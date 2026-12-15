@@ -26,10 +26,48 @@ import (
 	"github.com/bowerbird-si/laravel-go-camt"
 )
 
-// The quick start: the README shows this example, and CI runs it.
-func Example() {
-	fmt.Println(camt.Version != "")
-	// Output: true
+func ExampleParseString() {
+	xmlDoc := `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt>
+    <GrpHdr>
+      <MsgId>MSG-053-0001</MsgId>
+      <CreDtTm>2026-03-10T10:00:00Z</CreDtTm>
+    </GrpHdr>
+    <Stmt>
+      <Id>STMT-0001</Id>
+      <CreDtTm>2026-03-10T10:00:00Z</CreDtTm>
+      <Acct>
+        <Id>
+          <Othr>
+            <Id>ACCT-0001</Id>
+          </Othr>
+        </Id>
+      </Acct>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="EUR">100.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-03-09</Dt></Dt>
+      </Bal>
+      <Ntry>
+        <Amt Ccy="EUR">27.50</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <Sts>BOOK</Sts>
+        <BkTxCd/>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>`
+
+	msg, err := camt.ParseString(xmlDoc)
+	if err != nil {
+		panic(err)
+	}
+	entry := msg.AllEntries()[0]
+	fmt.Printf("%s %s %s\n", msg.MessageFormat.MsgID(), entry.Amount.DecimalString(), entry.Amount.Currency())
+	// Output:
+	// camt.053.001.02 -27.50 EUR
 }
 ```
 
@@ -49,11 +87,19 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 
 ## Differences from PHP
 
-None yet. Every deliberate difference is listed here, with its reason.
+- **Exact decimal money (no floats):** `camt.Money` parses amounts purely with exact base-10 integer arithmetic into signed `int64` ISO 4217 minor units instead of PHP's `(float) $amount * -1` debit negation.
+- **Pure-Go structural validation:** Strict mode validates the ISO 20022 CAMT message contract directly in pure Go rather than invoking `libxml2` XSD files, avoiding C dependencies and external schema lookups.
+- **Bounded XML limits and XXE rejection:** Every parse enforces `Limits` (bytes, depth, elements, records, entries, transaction details, text size) and unconditionally rejects `<!DOCTYPE>` and `<!ENTITY>` directives with `ErrUnsafeXML`.
+- **Stateless concurrent `Reader`:** The matched format is returned on `Message.MessageFormat` so a single `Reader` can be shared safely across goroutines.
+- **Privacy redaction:** Financial domain structs implement `fmt.Formatter` and `json.Marshaler` to emit redacted placeholders, and `ParseError` omits raw XML text, identifiers, and file paths.
+
+See [Migrating from PHP](docs/migrating-from-php.md) for the complete API mapping table.
 
 ## Installation and configuration
 
-See the [guide](https://github.com/bowerbird-si/laravel-go-camt/blob/main/docs/index.md).
+Install the module with `go get github.com/bowerbird-si/laravel-go-camt`. Import `github.com/bowerbird-si/laravel-go-camt` for the zero-dependency core parser, or `github.com/bowerbird-si/laravel-go-camt/laravelcamt` to register the upload importer in Laravel for Go.
+
+See the [guide](docs/index.md) for configuration options, cookbook recipes, and security guidance.
 
 ## Compatibility
 
@@ -64,7 +110,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-camt/blob/main/docs/i
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-21 tests · 0 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
+22 tests · 0 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

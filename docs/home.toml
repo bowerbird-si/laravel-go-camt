@@ -1,0 +1,84 @@
+tagline = "Go port of genkgo/camt: parse ISO 20022 CAMT XML bank messages into statements, entries, and details."
+lead = "Parses all 12 ISO 20022 camt.052, camt.053, and camt.054 XML formats supported by genkgo/camt 2.11.0 with a stdlib-only core package and a Laravel for Go upload adapter. Enforces bounded XML limits, rejects DOCTYPE/XXE directives, uses exact decimal ISO 4217 minor units with zero floats, validates IBANs natively, and redacts financial models in logs."
+install = "go get github.com/bowerbird-si/laravel-go-camt"
+
+[[feature]]
+title = "All 12 CAMT formats"
+text = "Supports camt.052 (v01, v02, v04, v06, v08), camt.053 (v02, v03, v04, v08), and camt.054 (v02, v04, v08) with automatic XML namespace detection."
+
+[[feature]]
+title = "Exact decimal money"
+text = "Replaces moneyphp/money with signed int64 ISO 4217 minor units and an embedded currency subunit table—zero floating-point arithmetic."
+
+[[feature]]
+title = "Native IBAN validation"
+text = "Replaces jschaedl/iban-validation with built-in normalization, ISO 13616 country length checks, and ISO 7064 mod-97-10 checksum verification."
+
+[[feature]]
+title = "Hardened XML parser"
+text = "Rejects DOCTYPE and ENTITY directives unconditionally and enforces configurable byte, depth, element, record, entry, detail, and text caps."
+
+[[feature]]
+title = "Privacy-safe models and errors"
+text = "Redacts financial models in fmt and JSON output and omits raw XML text, account identifiers, and file paths from ParseError messages."
+
+[[feature]]
+title = "Stdlib-only core and Laravel adapter"
+text = "Import the zero-dependency root package in any Go service or register laravelcamt.New in Laravel for Go to parse *web.Upload bank files."
+
+[[example]]
+title = "Parse a camt.053 statement"
+text = "Parse ISO 20022 CAMT XML with exact decimal amounts and iterate entries across records."
+lang = "go"
+code = '''
+msg, err := camt.ParseString(xmlDoc)
+if err != nil {
+	return err
+}
+for entry := range msg.Entries() {
+	fmt.Printf("%s %s %s\n",
+		msg.MessageFormat.MsgID(),
+		entry.Amount.DecimalString(),
+		entry.Amount.Currency(),
+	)
+}
+'''
+
+[[example]]
+title = "Import bank uploads in Laravel for Go"
+text = "Register laravelcamt.New and parse uploaded XML files inside a handler with size checks."
+lang = "go"
+code = '''
+func importStatement(r *web.Request) *web.Response {
+	var form struct {
+		Statement *web.Upload `json:"statement"`
+	}
+	if err := r.BindInto(&form); err != nil {
+		return web.Fail(err)
+	}
+	msg, err := laravelcamt.From(r).ParseUpload(form.Statement)
+	if errors.Is(err, camt.ErrInputTooLarge) {
+		return web.JSON(nil).WithStatus(http.StatusRequestEntityTooLarge)
+	}
+	if err != nil {
+		return web.JSON(nil).WithStatus(http.StatusUnprocessableEntity)
+	}
+	return web.JSON(map[string]any{"records": len(msg.Records)})
+}
+'''
+
+[[example]]
+title = "Restrict formats and limits"
+text = "Build a reusable, concurrency-safe Reader pinned to specific CAMT versions and tighter caps."
+lang = "go"
+code = '''
+limits := camt.DefaultLimits()
+limits.MaxBytes = 2 << 20
+limits.MaxEntries = 5_000
+
+reader := camt.NewReader(
+	camt.WithFormats(camt.FormatCamt053V08),
+	camt.WithLimits(limits),
+)
+msg, err := reader.ReadBytes(payload)
+'''
