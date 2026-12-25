@@ -12,7 +12,7 @@ Assets to protect:
 
 ## 2. Testable input contract and limits
 
-All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, and package-level `Parse*` helpers) enforce bounded resource limits, configurable via `WithLimits(Limits)`:
+All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, and package-level `Parse*` helpers) enforce bounded resource limits, configurable via `WithLimits(Limits)`. A field left out of a `Limits` literal, or zero or negative, takes its value from `DefaultLimits()` when the reader is made, so every cap is in place for every document:
 
 - **Default maximum input size (`MaxBytes`):** `16 MiB` (`16 * 1024 * 1024` bytes). Inputs exceeding the limit fail immediately with `ErrInputTooLarge` before buffering the rest of the stream.
 - **Default maximum XML nesting depth (`MaxDepth`):** `64` open elements. Deeper nesting fails immediately with `ErrLimitExceeded` so recursive or pathological XML cannot exhaust stack or memory.

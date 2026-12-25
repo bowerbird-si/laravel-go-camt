@@ -20,6 +20,7 @@ type Config struct {
 	// DisableStrictValidation disables structural validation (mirrors PHP Config::disableXsdValidation).
 	DisableStrictValidation bool
 	// Limits overrides the default XML size, depth, element, record, entry, and detail caps.
+	// A field that is zero, or negative, keeps its default, as with camt.WithLimits.
 	Limits *camt.Limits
 	// DateLayout configures a custom Go time layout for decoding dates.
 	DateLayout string

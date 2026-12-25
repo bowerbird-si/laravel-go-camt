@@ -59,8 +59,9 @@ var (
 	// ErrInvalidDate indicates a missing, malformed, or impossible ISO 20022
 	// date or datetime value.
 	ErrInvalidDate = errors.New("invalid CAMT date")
-	// ErrInvalidAmount indicates a malformed decimal amount, unknown ISO 4217
-	// currency code, excess fractional precision, or integer overflow.
+	// ErrInvalidAmount indicates a malformed decimal amount, an unknown ISO 4217
+	// currency code, or an amount beyond int64 minor units. Fractional digits
+	// beyond the subunit precision are rounded, not refused.
 	ErrInvalidAmount = errors.New("invalid CAMT monetary amount")
 	// ErrInvalidIBAN indicates an invalid IBAN format, unknown country code,
 	// wrong length, or failed ISO 7064 mod-97 checksum. Mirrors PHP

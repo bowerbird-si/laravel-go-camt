@@ -715,3 +715,46 @@ func TestCustomDateLayoutAndFormatFilter(t *testing.T) {
 		t.Errorf("unregistered format err = %v, want ErrUnsupportedFormat", err)
 	}
 }
+
+// TestPartialLimitsKeepTheOtherDefaults pins that a Limits literal may name one cap: every other
+// field takes its value from DefaultLimits. A zero field used to mean no cap at all, and MaxBytes 0
+// made every file too large.
+func TestPartialLimitsKeepTheOtherDefaults(t *testing.T) {
+	for name, set := range map[string]func(*Limits){
+		"MaxBytes":              func(l *Limits) { l.MaxBytes = 4 << 20 },
+		"MaxDepth":              func(l *Limits) { l.MaxDepth = 8 },
+		"MaxElements":           func(l *Limits) { l.MaxElements = 50 },
+		"MaxRecords":            func(l *Limits) { l.MaxRecords = 2 },
+		"MaxEntries":            func(l *Limits) { l.MaxEntries = 2 },
+		"MaxTransactionDetails": func(l *Limits) { l.MaxTransactionDetails = 2 },
+		"MaxTextBytes":          func(l *Limits) { l.MaxTextBytes = 32 },
+	} {
+		given, want := Limits{}, DefaultLimits()
+		set(&given)
+		set(&want)
+		if got := NewReader(WithLimits(given)).Limits(); got != want {
+			t.Errorf("only %s set: Limits() = %+v, want %+v", name, got, want)
+		}
+	}
+	if got, want := NewReader(WithLimits(Limits{MaxDepth: -1, MaxEntries: -5})).Limits(), DefaultLimits(); got != want {
+		t.Errorf("negative fields: Limits() = %+v, want %+v", got, want)
+	}
+
+	// With only MaxBytes set the other caps hold: a document 5,000 elements deep is refused by
+	// MaxDepth. With only MaxDepth set a file is read, from a string and from a reader.
+	deep := `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><GrpHdr><MsgId>1</MsgId><CreDtTm>2026-03-10T10:00:00Z</CreDtTm></GrpHdr><SplmtryData>` +
+		strings.Repeat("<a>", 5000) + strings.Repeat("</a>", 5000) + `</SplmtryData></BkToCstmrStmt></Document>`
+	for name, limits := range map[string]Limits{"MaxBytes": {MaxBytes: 4 << 20}, "MaxDepth": {MaxDepth: 64}} {
+		if _, err := NewReader(WithLimits(limits)).ReadString(deep); !errors.Is(err, ErrLimitExceeded) {
+			t.Errorf("5,000 elements deep with only %s set: %v, want ErrLimitExceeded", name, err)
+		}
+	}
+	shallow := `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><GrpHdr><MsgId>1</MsgId><CreDtTm>2026-03-10T10:00:00Z</CreDtTm></GrpHdr></BkToCstmrStmt></Document>`
+	r := NewReader(WithLimits(Limits{MaxDepth: 64}), WithoutXSDValidation())
+	if _, err := r.ReadString(shallow); err != nil {
+		t.Errorf("a document with only MaxDepth set: %v", err)
+	}
+	if _, err := r.ReadReader(strings.NewReader(shallow)); err != nil {
+		t.Errorf("a reader with only MaxDepth set: %v", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -11,6 +12,10 @@ import (
 
 // Limits bounds resource consumption for a single parse call.
 // The upstream PHP library has no equivalent configurable limits.
+//
+// A field that is zero, or negative, takes its value from DefaultLimits: a Limits literal that
+// names one field leaves the other caps in place. There is no "unlimited": to allow more, set a
+// large number.
 type Limits struct {
 	// MaxBytes is the maximum input size in bytes. Default: 16 MiB.
 	MaxBytes uint64
@@ -41,6 +46,35 @@ func DefaultLimits() Limits {
 	}
 }
 
+// withDefaults returns the limits a Reader enforces: every field that is zero, or negative,
+// has the value DefaultLimits gives it. A negative MaxBytes can only come from a conversion,
+// and is the top half of the uint64 range.
+func (l Limits) withDefaults() Limits {
+	d := DefaultLimits()
+	if l.MaxBytes == 0 || l.MaxBytes > math.MaxInt64 {
+		l.MaxBytes = d.MaxBytes
+	}
+	if l.MaxDepth <= 0 {
+		l.MaxDepth = d.MaxDepth
+	}
+	if l.MaxElements <= 0 {
+		l.MaxElements = d.MaxElements
+	}
+	if l.MaxRecords <= 0 {
+		l.MaxRecords = d.MaxRecords
+	}
+	if l.MaxEntries <= 0 {
+		l.MaxEntries = d.MaxEntries
+	}
+	if l.MaxTransactionDetails <= 0 {
+		l.MaxTransactionDetails = d.MaxTransactionDetails
+	}
+	if l.MaxTextBytes <= 0 {
+		l.MaxTextBytes = d.MaxTextBytes
+	}
+	return l
+}
+
 // Option configures a Reader.
 type Option func(*readerConfig)
 
@@ -49,7 +83,6 @@ type readerConfig struct {
 	formatsSet       bool
 	strictValidation bool
 	limits           Limits
-	limitsSet        bool
 	dateLayout       string
 }
 
@@ -76,11 +109,12 @@ func WithoutXSDValidation() Option {
 	return WithStrictValidation(false)
 }
 
-// WithLimits sets custom XML size, depth, element, record, entry, and detail limits.
+// WithLimits sets the XML size, depth, element, record, entry, and detail limits. A field that
+// is zero, or negative, keeps its value from DefaultLimits, so a literal may name the few caps
+// it changes; to allow more than a default, set a large number.
 func WithLimits(limits Limits) Option {
 	return func(c *readerConfig) {
 		c.limits = limits
-		c.limitsSet = true
 	}
 }
 
@@ -104,7 +138,8 @@ type Reader struct {
 
 // NewReader creates a Reader configured with the supplied options.
 // With no options, it supports all 12 default formats, enables strict
-// validation, and applies DefaultLimits().
+// validation, and applies DefaultLimits(). Limits a caller sets with WithLimits
+// take their missing fields from DefaultLimits, and Limits returns the result.
 func NewReader(opts ...Option) *Reader {
 	cfg := readerConfig{
 		strictValidation: true,
@@ -122,7 +157,7 @@ func NewReader(opts ...Option) *Reader {
 	return &Reader{
 		formats:          formats,
 		strictValidation: cfg.strictValidation,
-		limits:           cfg.limits,
+		limits:           cfg.limits.withDefaults(),
 		dateLayout:       cfg.dateLayout,
 	}
 }
@@ -139,7 +174,7 @@ func (r *Reader) Formats() []Format {
 // Mirrors PHP Genkgo\Camt\Config::getXsdValidation().
 func (r *Reader) StrictValidation() bool { return r.strictValidation }
 
-// Limits returns the resource limits enforced by this Reader.
+// Limits returns the resource limits this Reader enforces, with every field filled in.
 func (r *Reader) Limits() Limits { return r.limits }
 
 // ReadBytes parses a CAMT XML message from an in-memory UTF-8 byte slice.
@@ -158,25 +193,12 @@ func (r *Reader) ReadReader(src io.Reader) (*Message, error) {
 	if src == nil {
 		return nil, ErrIO
 	}
-	limit := int64(r.limits.MaxBytes)
-	if r.limits.MaxBytes == 0 {
-		// Allow zero-byte check to reject any non-empty input cleanly.
-		buf := make([]byte, 1)
-		n, err := src.Read(buf)
-		if n > 0 {
-			return nil, ErrInputTooLarge
-		}
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, ErrIO
-		}
-		return nil, ErrEmptyDocument
-	}
 	// Read up to MaxBytes+1 to detect oversized streams without buffering unbounded data.
 	var capped int64
 	if r.limits.MaxBytes >= uint64(1<<62) {
 		capped = 1 << 62
 	} else {
-		capped = limit + 1
+		capped = int64(r.limits.MaxBytes) + 1
 	}
 	data, err := io.ReadAll(io.LimitReader(src, capped))
 	if err != nil {
@@ -330,7 +352,7 @@ func (r *Reader) decodeBytes(data []byte) (*Message, error) {
 
 		case format.recordTag:
 			recIdx := len(msg.Records)
-			if r.limits.MaxRecords > 0 && recIdx >= r.limits.MaxRecords {
+			if recIdx >= r.limits.MaxRecords {
 				return nil, newRecordParseError(ErrLimitExceeded, format.recordTag, "max_records", recIdx, -1)
 			}
 			rec, recErr := r.decodeRecordStream(xr, format, recIdx, &totalEntries, &totalDetails)
@@ -706,7 +728,7 @@ func (r *Reader) decodeRecordStream(
 			}
 
 		case "Ntry":
-			if r.limits.MaxEntries > 0 && *totalEntries >= r.limits.MaxEntries {
+			if *totalEntries >= r.limits.MaxEntries {
 				return Record{}, newRecordParseError(ErrLimitExceeded, "Ntry", "max_entries", recIdx, entryIdx)
 			}
 			*totalEntries++
@@ -1112,7 +1134,7 @@ func (r *Reader) decodeEntry(
 	// Decode TxDtls under first NtryDtls (matching PHP $xmlEntry->NtryDtls->TxDtls).
 	if ntryDtls := entryNode.child("NtryDtls"); ntryDtls != nil {
 		for _, txNode := range ntryDtls.childrenByName("TxDtls") {
-			if r.limits.MaxTransactionDetails > 0 && *totalDetails >= r.limits.MaxTransactionDetails {
+			if *totalDetails >= r.limits.MaxTransactionDetails {
 				return Entry{}, newRecordParseError(ErrLimitExceeded, "TxDtls", "max_transaction_details", recIdx, entryIdx)
 			}
 			*totalDetails++

@@ -88,7 +88,7 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 ## Differences from PHP
 
 - **Exact decimal money (no floats):** `camt.Money` parses amounts with exact base-10 integer arithmetic into signed `int64` ISO 4217 minor units, with the amount syntax and the 179 currency codes of PHP's `moneyphp/money`. Debit (`DBIT`) negation flips the sign exactly where PHP's `MoneyFactory` multiplies through a float, which rounds amounts with more than 14 significant digits. An empty amount is an error where PHP, with validation off, returns zero.
-- **Structural validation in pure Go:** PHP validates documents with libxml2 against the bundled ISO 20022 XSD files. Strict mode checks the required elements and value formats for all 12 CAMT versions in pure Go, without the XSD files or a C library. It never refuses a document the XSD accepts, except a `camt.052` or `camt.053` record of the `.001.08` formats without `<CreDtTm>`, which PHP's own decoders cannot read. It does not check the order of elements, the number of times an element may repeat, maximum text lengths, every lexical form, or that an amount is not negative, so a document PHP rejects with an XSD error may parse. `WithoutXSDValidation()` turns it off, matching PHP.
+- **Structural validation in pure Go:** PHP validates documents with libxml2 against the bundled ISO 20022 XSD files. Strict mode checks the required elements and value formats for all 12 CAMT versions in pure Go, without the XSD files or a C library. It never refuses a document the XSD accepts, except a `camt.052` or `camt.053` record of the `.001.08` formats without `<CreDtTm>`, which PHP's own decoders cannot read, and a `LastPgInd` with whitespace around its value, which the XSD reads but strict mode refuses ([#6](https://github.com/bowerbird-si/laravel-go-camt/issues/6)). It does not check the order of elements, the number of times an element may repeat, maximum text lengths, every lexical form, or that an amount is not negative, so a document PHP rejects with an XSD error may parse. `WithoutXSDValidation()` turns it off, matching PHP.
 - **Built-in IBAN validation:** Replaces `jschaedl/iban-validation` with the same 89 registered countries (length, BBAN structure, and mod-97 checksum) and the same normalisation: a leading `IBAN` and separators such as spaces and dashes are dropped.
 - **ISO 8601 dates only:** `camt.ParseDate` accepts ISO dates and date-times and refuses impossible dates such as `2026-02-30`; PHP's `DateTimeImmutable` accepts many formats and moves an impossible date to a later day.
 - **Untrusted XML hardening:** Rejects every `<!DOCTYPE ...>` and `<!ENTITY ...>` directive, every entity reference but XML's five predefined ones and character references, characters XML 1.0 forbids, content outside the root element, and markup that is not well-formed (an XML declaration that is not first, a repeated attribute, a processing instruction without whitespace after its target). UTF-8 input only: PHP also reads other declared encodings. `Limits` bound XML bytes, element depth, element count, text and attribute length, records, entries, and transaction details.
@@ -113,7 +113,7 @@ See the [guide](docs/index.md) for configuration options, cookbook recipes, and 
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-36 tests · 145 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+38 tests · 145 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

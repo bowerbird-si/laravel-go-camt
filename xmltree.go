@@ -255,22 +255,20 @@ func (r *boundedXMLReader) nextToken() (xml.Token, error) {
 		}
 	case xml.StartElement:
 		r.elements++
-		if r.limits.MaxElements > 0 && r.elements > r.limits.MaxElements {
+		if r.elements > r.limits.MaxElements {
 			return nil, newParseError(ErrLimitExceeded, t.Name.Local, "max_elements")
 		}
 		if hasRepeatedAttribute(t.Attr) {
 			return nil, newParseError(ErrInvalidXML, "", "attribute")
 		}
 		r.depth++
-		if r.limits.MaxDepth > 0 && r.depth > r.limits.MaxDepth {
+		if r.depth > r.limits.MaxDepth {
 			return nil, newParseError(ErrLimitExceeded, t.Name.Local, "max_depth")
 		}
-		if r.limits.MaxTextBytes > 0 {
-			// The values arrive unescaped, so a reference cannot grow one past the limit.
-			for _, attr := range t.Attr {
-				if len(attr.Value) > r.limits.MaxTextBytes {
-					return nil, newParseError(ErrLimitExceeded, t.Name.Local, "max_text_bytes")
-				}
+		// The values arrive unescaped, so a reference cannot grow one past the limit.
+		for _, attr := range t.Attr {
+			if len(attr.Value) > r.limits.MaxTextBytes {
+				return nil, newParseError(ErrLimitExceeded, t.Name.Local, "max_text_bytes")
 			}
 		}
 		return t, nil
@@ -423,7 +421,7 @@ func (r *boundedXMLReader) readSubtree(start xml.StartElement) (*xmlNode, error)
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
 			curr := stack[len(stack)-1]
-			if r.limits.MaxTextBytes > 0 && curr.text.Len()+len(t) > r.limits.MaxTextBytes {
+			if curr.text.Len()+len(t) > r.limits.MaxTextBytes {
 				return nil, newParseError(ErrLimitExceeded, curr.name.Local, "max_text_bytes")
 			}
 			curr.text.Write(t)

@@ -151,3 +151,32 @@ func TestZeroPackageAndErrorPaths(t *testing.T) {
 		t.Fatalf("ParseReader failed: %v", err)
 	}
 }
+
+// TestPartialLimitsInConfig pins that a Config may name one cap in Limits: the importer's reader
+// keeps every other default, so a file is not refused as too large and the depth stays bounded.
+func TestPartialLimitsInConfig(t *testing.T) {
+	client := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{
+			laravelcamt.New(laravelcamt.Config{Limits: &camt.Limits{MaxDepth: 64}}),
+		},
+		Routes: laravel.Routes{
+			API: func(route *routing.Router, _ *config.Config) {
+				route.Post("/camt/import", importStatement)
+			},
+		},
+	})
+
+	client.Upload("/api/camt/import", nil, webtest.File{
+		Field:   "statement",
+		Name:    "statement.xml",
+		Content: []byte(sampleCamt053),
+	}).AssertOK()
+
+	deep := strings.Replace(sampleCamt053, "</BkToCstmrStmt>",
+		strings.Repeat("<a>", 5000)+strings.Repeat("</a>", 5000)+"</BkToCstmrStmt>", 1)
+	client.Upload("/api/camt/import", nil, webtest.File{
+		Field:   "statement",
+		Name:    "deep.xml",
+		Content: []byte(deep),
+	}).AssertStatus(http.StatusUnprocessableEntity)
+}

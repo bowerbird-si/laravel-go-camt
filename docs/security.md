@@ -33,6 +33,8 @@ All entry points enforce `Limits` during a single iterative token pass:
 | `MaxTransactionDetails` | `200,000` details | `ErrLimitExceeded` |
 | `MaxTextBytes` | `64 KiB` (`64 << 10`) per element text and per attribute value | `ErrLimitExceeded` |
 
+Every cap is in place for every document. A field left out of a `camt.Limits` literal, or set to zero or to a negative number, keeps its value from `DefaultLimits()`, so `camt.WithLimits(camt.Limits{MaxEntries: 200_000})` raises one cap and leaves the others as they are. There is no unlimited mode: to allow more than a default, set a large number.
+
 Streams passed to `ReadReader` or `Importer.ParseUpload` are wrapped with `io.LimitReader(r, MaxBytes+1)` so oversized uploads fail before full buffering. The parser works on one token at a time and never recurses into the document, so nesting is bounded by `MaxDepth` alone and the work grows with the number of elements: `proportion_test.go` parses entries, records, transaction details, unread elements and namespace declarations at n and 4n and fails when the larger takes more than ten times the smaller.
 
 ### Financial integrity
@@ -56,7 +58,6 @@ Streams passed to `ReadReader` or `Importer.ParseUpload` are wrapped with `io.Li
 - **Keep synthetic data in tests:** Never commit real customer bank statements, valid customer IBANs, or live account exports to repositories.
 - **Keep validation on by default:** Call `WithoutXSDValidation()` only for a feed whose deviations you have inspected.
 - **Convert other encodings first:** The reader takes UTF-8 only and does not look at the encoding the declaration names. PHP's libxml2 honours an `encoding="ISO-8859-1"` declaration; here such a file fails with `ErrInvalidEncoding` when its bytes are not UTF-8, so convert it before parsing.
-- **Read models through redaction-safe paths:** `fmt` and `encoding/json` redact; a reflection-based dumper that walks exported struct fields does not.
 
 ## Fuzzing
 
