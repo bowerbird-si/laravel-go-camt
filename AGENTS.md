@@ -2,7 +2,7 @@
 
 Parse ISO 20022 CAMT (camt.052, camt.053, camt.054) bank messages into statements, entries, and transaction details.
 
-This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/63894dadada265804e8eafbf568500f4962ae773/STANDARDS.md)
+This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/6aa6f9934da10a61a5b448ea89f2edb409e0c0c2/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the
 matching one before you start:
 
