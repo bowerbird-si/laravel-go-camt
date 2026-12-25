@@ -6,6 +6,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
 ### Added
 
 - `github.com/bowerbird-si/laravel-go-camt`, a framework-free parser for ISO 20022 CAMT
@@ -18,7 +20,7 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Structural validation in place of the ISO 20022 XSD files: namespaces, root containers, required
   elements and value formats. `WithoutXSDValidation()` turns it off, as in PHP.
 - `Limits` on XML bytes, nesting depth, element count, text size, records, entries and transaction
-  details, for untrusted files.
+  details, for untrusted files. A field left out of a `Limits` literal keeps its default.
 - `laravelcamt`, the adapter for Laravel for Go 0.5: `laravelcamt.New`, `laravelcamt.From` and
   `Importer.ParseUpload` for uploaded files.
 - Errors that name the rule and the element and never repeat a value from the statement.
