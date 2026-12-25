@@ -1,6 +1,7 @@
 package camt
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,9 +11,46 @@ import (
 	"testing"
 )
 
+// validIBANsIn lists the IBANs of a line that ParseIBAN would accept, in any of
+// the forms it reads: compact, with spaces, dashes or dots, in lower case, and
+// behind a leading IBAN or IIBAN.
+func validIBANsIn(line string) []string {
+	upper := strings.ToUpper(line)
+	var found []string
+	for i := 0; i+4 <= len(upper); i++ {
+		if i > 0 && isASCIIAlphanumeric(upper[i-1]) {
+			continue
+		}
+		body := -1
+		switch {
+		case strings.HasPrefix(upper[i:], "IIBAN"):
+			body = i + 5
+		case strings.HasPrefix(upper[i:], "IBAN"):
+			body = i + 4
+		case isUpperLetter(upper[i]) && isUpperLetter(upper[i+1]) && isDigit(upper[i+2]) && isDigit(upper[i+3]):
+			body = i
+		default:
+			continue
+		}
+		// What follows, up to the first character that is neither part of an IBAN nor a separator.
+		end := body
+		for end < len(line) && (isASCIIAlphanumeric(line[end]) || strings.ContainsRune(" \t.-", rune(line[end]))) {
+			end++
+		}
+		candidate := normalizeIBAN(line[body:end])
+		if hasIBANStructure(candidate) && ibanMod97(candidate) == 1 {
+			found = append(found, candidate)
+		}
+		i = end - 1
+	}
+	return found
+}
+
+func isASCIIAlphanumeric(c byte) bool {
+	return isDigit(c) || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+}
+
 var (
-	// Matches compact or space/hyphen-grouped candidate IBAN tokens.
-	ibanCandidateRe = regexp.MustCompile(`\b[A-Z]{2}[0-9]{2}(?:[ -]?[A-Z0-9]{2,4}){3,8}\b`)
 	// Matches formatted Belgian enterprise numbers (BE0xxx.xxx.xxx, 0xxx.xxx.xxx, 1xxx.xxx.xxx)
 	// or standalone 10-digit numbers starting with 0 or 1.
 	belgianEnterpriseFormattedRe = regexp.MustCompile(`(?i)\b(?:BE\s*)?[01][0-9]{3}[.\s-][0-9]{3}[.\s-][0-9]{3}\b`)
@@ -62,11 +100,8 @@ func TestSyntheticDataContainsNoValidIBANOrBelgianEnterpriseNumber(t *testing.T)
 		for lineIdx, line := range lines {
 			lineNum := lineIdx + 1
 
-			for _, match := range ibanCandidateRe.FindAllString(line, -1) {
-				norm, ok := normalizeIBAN(match)
-				if ok && validateIBAN(norm) {
-					t.Errorf("%s:%d: found checksum-valid IBAN (synthetic test data must use check digits 00 or unassignable IDs)", path, lineNum)
-				}
+			for range validIBANsIn(line) {
+				t.Errorf("%s:%d: found checksum-valid IBAN (synthetic test data must use check digits 00 or unassignable IDs)", path, lineNum)
 			}
 
 			for _, match := range belgianEnterpriseFormattedRe.FindAllString(line, -1) {
@@ -123,12 +158,34 @@ func TestSyntheticScannerDetectsValidIdentifiers(t *testing.T) {
 	// Construct a valid IBAN and valid Belgian enterprise number at runtime only
 	// to prove the scanner predicates actually catch valid checksums.
 	validIBAN := syntheticTestIBAN("BE", "000000000000")
-	norm, ok := normalizeIBAN(validIBAN)
-	if !ok || !validateIBAN(norm) {
-		t.Fatalf("expected runtime synthetic IBAN to validate")
+	if _, err := ParseIBAN(validIBAN); err != nil {
+		t.Fatalf("expected runtime synthetic IBAN to validate: %v", err)
 	}
-	if validateIBAN("BE00000000000000") {
+	if _, err := ParseIBAN("BE00000000000000"); !errors.Is(err, ErrInvalidIBAN) {
 		t.Fatalf("check digits 00 must never validate")
+	}
+	// The scanner sees every printed form of it, and nothing in plain words.
+	spaced := validIBAN[0:4] + " " + validIBAN[4:8] + " " + validIBAN[8:12] + " " + validIBAN[12:]
+	for _, line := range []string{
+		validIBAN,
+		"IBAN " + validIBAN,
+		"Iban " + strings.ToLower(spaced),
+		validIBAN[0:4] + "-" + validIBAN[4:8] + "." + validIBAN[8:],
+		"account " + strings.ToLower(validIBAN),
+	} {
+		if got := validIBANsIn(line); len(got) != 1 || got[0] != validIBAN {
+			t.Errorf("validIBANsIn(%q) = %q, want [%q]", line, got, validIBAN)
+		}
+	}
+	for _, line := range []string{
+		"IBAN BE00 0000 0000 0000",
+		"IBAN validation and the IbanAccount type",
+		"BE00 0000 0000 0000",
+		"the identifier " + validIBAN[2:] + " has no country",
+	} {
+		if got := validIBANsIn(line); len(got) != 0 {
+			t.Errorf("validIBANsIn(%q) = %q, want none", line, got)
+		}
 	}
 
 	// Build a valid Belgian enterprise number at runtime: prefix 00000001 -> 97 - 1 = 96.

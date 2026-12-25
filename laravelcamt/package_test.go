@@ -33,6 +33,12 @@ const sampleCamt053 = `<?xml version="1.0" encoding="UTF-8"?>
           </Othr>
         </Id>
       </Acct>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="EUR">0.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-03-09</Dt></Dt>
+      </Bal>
       <Ntry>
         <Amt Ccy="EUR">42.10</Amt>
         <CdtDbtInd>CRDT</CdtDbtInd>

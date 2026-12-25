@@ -12,7 +12,7 @@ text = "Replaces moneyphp/money with signed int64 ISO 4217 minor units and an em
 
 [[feature]]
 title = "Native IBAN validation"
-text = "Replaces jschaedl/iban-validation with built-in normalization, ISO 13616 country length checks, and ISO 7064 mod-97-10 checksum verification."
+text = "Replaces jschaedl/iban-validation with the same normalisation, the ISO 13616 registry (89 countries, length and BBAN structure), and the ISO 7064 mod-97-10 checksum."
 
 [[feature]]
 title = "Hardened XML parser"

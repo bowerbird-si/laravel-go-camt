@@ -8,4 +8,17 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
-- The package scaffold.
+- `github.com/bowerbird-si/laravel-go-camt`, a framework-free parser for ISO 20022 CAMT
+  bank-to-customer messages: `camt.052` account reports, `camt.053` statements and `camt.054`
+  notifications, in the 12 versions `genkgo/camt` 2.11.0 reads. `Reader.ReadString`,
+  `Reader.ReadBytes`, `Reader.ReadReader` and `Reader.ReadFile` give a `Message` with its group
+  header, records, balances, entries and transaction details, as PHP does.
+- `Money` in exact `int64` minor units, `IBAN` (ISO 13616 registry, BBAN structure and mod-97),
+  `ParseDate` (ISO 8601) and `WithDateLayout` (a Go time layout).
+- Structural validation in place of the ISO 20022 XSD files: namespaces, root containers, required
+  elements and value formats. `WithoutXSDValidation()` turns it off, as in PHP.
+- `Limits` on XML bytes, nesting depth, element count, text size, records, entries and transaction
+  details, for untrusted files.
+- `laravelcamt`, the adapter for Laravel for Go 0.5: `laravelcamt.New`, `laravelcamt.From` and
+  `Importer.ParseUpload` for uploaded files.
+- Errors that name the rule and the element and never repeat a value from the statement.

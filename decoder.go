@@ -235,32 +235,31 @@ func (r *Reader) decodeBytes(data []byte) (*Message, error) {
 		return nil, err
 	}
 
-	// Locate root <Document> element.
-	docStart, ok, err := xr.nextStartElement()
+	// Locate the root element; a document starts with it.
+	docStart, err := xr.nextRootElement()
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, ErrEmptyDocument
 		}
 		return nil, err
 	}
-	if !ok {
-		return nil, ErrEmptyDocument
-	}
 
-	xmlNS := docStart.Name.Space
-	if xmlNS == "" {
-		for _, attr := range docStart.Attr {
-			if attr.Name.Local == "xmlns" && attr.Name.Space == "" {
-				xmlNS = attr.Value
-				break
-			}
+	// PHP reads the literal xmlns attribute of the root element (Reader::readDom). A namespace
+	// the root declares through a prefix is not looked at, as it is not there.
+	xmlNS := ""
+	for _, attr := range docStart.Attr {
+		if attr.Name.Local == "xmlns" && attr.Name.Space == "" {
+			xmlNS = attr.Value
+			break
 		}
 	}
 	format, found := r.findFormat(xmlNS)
 	if !found {
 		return nil, newParseError(ErrUnsupportedFormat, docStart.Name.Local, "xmlns")
 	}
-	if docStart.Name.Local != "Document" {
+	// The XSD names the root element Document. PHP looks for the format's container below the root
+	// whatever the root is called, and so does validation off.
+	if r.strictValidation && docStart.Name.Local != "Document" {
 		return nil, newParseError(ErrInvalidMessage, docStart.Name.Local, "root")
 	}
 
@@ -375,7 +374,7 @@ func (r *Reader) decodeBytes(data []byte) (*Message, error) {
 		}
 	}
 
-	// Ensure no trailing directives or malformed tokens after </Document>.
+	// After </Document> only whitespace, comments and processing instructions may follow.
 	for {
 		tok, trailErr := xr.nextToken()
 		if errors.Is(trailErr, io.EOF) {
@@ -384,8 +383,15 @@ func (r *Reader) decodeBytes(data []byte) (*Message, error) {
 		if trailErr != nil {
 			return nil, trailErr
 		}
-		if _, isStart := tok.(xml.StartElement); isStart {
+		switch t := tok.(type) {
+		case xml.StartElement:
 			return nil, newParseError(ErrInvalidXML, "Document", "trailing_element")
+		case xml.EndElement:
+			return nil, newParseError(ErrInvalidXML, "Document", "trailing_content")
+		case xml.CharData:
+			if strings.TrimSpace(string(t)) != "" {
+				return nil, newParseError(ErrInvalidXML, "Document", "trailing_content")
+			}
 		}
 	}
 
@@ -409,9 +415,11 @@ func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, e
 			}
 		}
 	}
+	// The XSD types are string based with a minimum length of one character: a space is a value,
+	// so only an empty MsgId is refused in strict mode.
 	msgIDNode := node.child("MsgId")
 	creDtTmNode := node.child("CreDtTm")
-	if r.strictValidation && (msgIDNode == nil || strings.TrimSpace(msgIDNode.textValue()) == "") {
+	if r.strictValidation && (msgIDNode == nil || msgIDNode.textValue() == "") {
 		return GroupHeader{}, newParseError(ErrInvalidMessage, "GrpHdr", "MsgId")
 	}
 	creDtTm, err := parseCAMTDate(creDtTmNode.textValue(), r.dateLayout, "CreDtTm")
@@ -445,6 +453,19 @@ func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, e
 				v := nmNode.textValue()
 				obq.MessageNameID = &v
 			}
+			if r.strictValidation {
+				// OriginalBusinessQuery1: MsgId is required, the other two optional.
+				if obqNode.child("MsgId").textValue() == "" {
+					return GroupHeader{}, newParseError(ErrInvalidMessage, "OrgnlBizQry", "MsgId")
+				}
+				for _, child := range obqNode.children {
+					switch child.name.Local {
+					case "MsgId", "MsgNmId", "CreDtTm":
+					default:
+						return GroupHeader{}, newParseError(ErrInvalidMessage, "OrgnlBizQry", child.name.Local)
+					}
+				}
+			}
 			hdr.OriginalBusinessQuery = obq
 		}
 		// Match PHP Camt054\Decoder\V04\Message: MsgRcpt is decoded when present
@@ -463,6 +484,9 @@ func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, e
 	}
 
 	if pgntn := node.child("MsgPgntn"); pgntn != nil {
+		if err := r.validatePagination(pgntn, "MsgPgntn"); err != nil {
+			return GroupHeader{}, err
+		}
 		hdr.Pagination = &Pagination{
 			PageNumber: pgntn.child("PgNb").textValue(),
 			LastPage:   pgntn.child("LastPgInd").textValue() == "true",
@@ -470,6 +494,34 @@ func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, e
 	}
 
 	return hdr, nil
+}
+
+// validatePagination applies the XSD's Pagination in strict mode: nothing but
+// PgNb and LastPgInd, a PgNb of one to five digits, and a LastPgInd that is an
+// xs:boolean.
+func (r *Reader) validatePagination(node *xmlNode, element string) error {
+	if !r.strictValidation {
+		return nil
+	}
+	for _, child := range node.children {
+		if child.name.Local != "PgNb" && child.name.Local != "LastPgInd" {
+			return newParseError(ErrInvalidMessage, element, child.name.Local)
+		}
+	}
+	page := node.child("PgNb").textValue()
+	if page == "" || len(page) > 5 {
+		return newParseError(ErrInvalidMessage, element, "PgNb")
+	}
+	for i := range len(page) {
+		if !isDigit(page[i]) {
+			return newParseError(ErrInvalidMessage, element, "PgNb")
+		}
+	}
+	switch node.child("LastPgInd").textValue() {
+	case "true", "false", "1", "0":
+		return nil
+	}
+	return newParseError(ErrInvalidMessage, element, "LastPgInd")
 }
 
 // decodeRecordStream streams direct children of a single Rpt/Stmt/Ntfctn element
@@ -486,7 +538,6 @@ func (r *Reader) decodeRecordStream(
 		Kind: recordKindForFamily(format.family),
 	}
 
-	var hasID bool
 	var hasCreDtTm bool
 	var hasAccount bool
 	var pgntnTag string
@@ -505,6 +556,7 @@ func (r *Reader) decodeRecordStream(
 	}
 
 	entryIdx := 0
+	balances := 0
 
 	for {
 		elemStart, hasChild, childErr := xr.nextStartElement()
@@ -525,27 +577,34 @@ func (r *Reader) decodeRecordStream(
 				return Record{}, err
 			}
 			rec.ID = node.textValue()
-			hasID = true
 
 		case "CreDtTm":
 			node, err := xr.readSubtree(elemStart)
 			if err != nil {
 				return Record{}, err
 			}
+			// PHP's camt.054 decoder reads CreDtTm as optional and skips an empty one. The XSD never
+			// allows an empty one, and the camt.052 and camt.053 decoders need it in every version.
 			raw := node.textValue()
-			if raw != "" || format.family != FamilyNotification {
-				t, dtErr := parseCAMTDate(raw, r.dateLayout, "CreDtTm")
-				if dtErr != nil {
-					return Record{}, newRecordParseError(ErrInvalidDate, format.recordTag, "CreDtTm", recIdx, -1)
-				}
-				rec.CreatedOn = &t
-				hasCreDtTm = true
+			if raw == "" && format.family == FamilyNotification && !r.strictValidation {
+				break
 			}
+			t, dtErr := parseCAMTDate(raw, r.dateLayout, "CreDtTm")
+			if dtErr != nil {
+				return Record{}, newRecordParseError(ErrInvalidDate, format.recordTag, "CreDtTm", recIdx, -1)
+			}
+			rec.CreatedOn = &t
+			hasCreDtTm = true
 
 		case "Acct":
 			node, err := xr.readSubtree(elemStart)
 			if err != nil {
 				return Record{}, err
+			}
+			if r.strictValidation {
+				if idErr := validateAccountId(node.child("Id"), format, recIdx); idErr != nil {
+					return Record{}, idErr
+				}
 			}
 			acct, acctErr := decodeRecordAccount(node, format, recIdx)
 			if acctErr != nil {
@@ -557,6 +616,9 @@ func (r *Reader) decodeRecordStream(
 		case pgntnTag:
 			node, err := xr.readSubtree(elemStart)
 			if err != nil {
+				return Record{}, err
+			}
+			if err := r.validatePagination(node, pgntnTag); err != nil {
 				return Record{}, err
 			}
 			rec.Pagination = &Pagination{
@@ -593,6 +655,14 @@ func (r *Reader) decodeRecordStream(
 			if err != nil {
 				return Record{}, err
 			}
+			if r.strictValidation {
+				// DateTimePeriodDetails and DateTimePeriod1 hold exactly FrDtTm and ToDtTm.
+				for _, child := range node.children {
+					if child.name.Local != "FrDtTm" && child.name.Local != "ToDtTm" {
+						return Record{}, newRecordParseError(ErrInvalidMessage, "FrToDt", child.name.Local, recIdx, -1)
+					}
+				}
+			}
 			fr, dtErr := parseCAMTDate(node.child("FrDtTm").textValue(), r.dateLayout, "FrDtTm")
 			if dtErr != nil {
 				return Record{}, newRecordParseError(ErrInvalidDate, "FrToDt", "FrDtTm", recIdx, -1)
@@ -626,7 +696,8 @@ func (r *Reader) decodeRecordStream(
 			if err != nil {
 				return Record{}, err
 			}
-			bal, ok, balErr := r.decodeBalance(node, recIdx)
+			balances++
+			bal, ok, balErr := r.decodeBalance(node, format, recIdx)
 			if balErr != nil {
 				return Record{}, balErr
 			}
@@ -666,14 +737,30 @@ func (r *Reader) decodeRecordStream(
 		}
 	}
 
-	if r.strictValidation && (!hasID || strings.TrimSpace(rec.ID) == "") {
+	// The XSD's text types have a minimum length of one character: a space is a value, so
+	// only an empty Id is refused in strict mode.
+	if r.strictValidation && rec.ID == "" {
 		return Record{}, newRecordParseError(ErrInvalidMessage, format.recordTag, "Id", recIdx, -1)
 	}
-	if !hasCreDtTm && format.family != FamilyNotification {
+	// A report or a statement needs CreDtTm in every version, as PHP's camt.052 and camt.053
+	// decoders do. A notification may leave it out, unless the XSD requires it: every version
+	// but .001.08.
+	if !hasCreDtTm && (format.family != FamilyNotification || (r.strictValidation && format.version != "08")) {
 		return Record{}, newRecordParseError(ErrInvalidDate, format.recordTag, "CreDtTm", recIdx, -1)
 	}
 	if !hasAccount {
-		return Record{}, newRecordParseError(ErrInvalidMessage, format.recordTag, "Acct", recIdx, -1)
+		// Camt053\Decoder\Message::getAccount reads Othr whether or not it is there, so a
+		// statement without an account gets an empty Other account (the XSD refuses the
+		// document in strict mode before that).
+		if r.strictValidation || format.family != FamilyStatement {
+			return Record{}, newRecordParseError(ErrInvalidMessage, format.recordTag, "Acct", recIdx, -1)
+		}
+		rec.Account = Account{Kind: AccountKindOther}
+	}
+	// A statement holds at least one Bal element; a balance whose type code the port does not
+	// read is left out of the result, as it is in PHP.
+	if r.strictValidation && format.family == FamilyStatement && balances == 0 {
+		return Record{}, newRecordParseError(ErrInvalidMessage, format.recordTag, "Bal", recIdx, -1)
 	}
 
 	return rec, nil
@@ -690,11 +777,27 @@ func recordKindForFamily(family MessageFamily) RecordKind {
 	}
 }
 
+// validateAccountId applies the XSD's account identification in strict mode: a required Id that
+// holds the elements of its choice (IBAN and Othr; BBAN, UPIC and PrtryAcct in camt.052.001.01).
+func validateAccountId(idNode *xmlNode, format Format, recIdx int) error {
+	if idNode == nil || len(idNode.children) == 0 {
+		return newRecordParseError(ErrInvalidMessage, "Acct", "Id", recIdx, -1)
+	}
+	for _, child := range idNode.children {
+		allowed := child.name.Local == "IBAN" || child.name.Local == "Othr"
+		if format == FormatCamt052V01 {
+			allowed = child.name.Local == "IBAN" || child.name.Local == "BBAN" ||
+				child.name.Local == "UPIC" || child.name.Local == "PrtryAcct"
+		}
+		if !allowed {
+			return newRecordParseError(ErrInvalidMessage, "Acct", child.name.Local, recIdx, -1)
+		}
+	}
+	return nil
+}
+
 func decodeRecordAccount(acctNode *xmlNode, format Format, recIdx int) (Account, error) {
 	idNode := acctNode.child("Id")
-	if idNode == nil {
-		return Account{}, newRecordParseError(ErrInvalidMessage, "Acct", "Id", recIdx, -1)
-	}
 	if ibanNode := idNode.child("IBAN"); ibanNode != nil {
 		iban, err := ParseIBAN(ibanNode.textValue())
 		if err != nil {
@@ -739,9 +842,10 @@ func decodeRecordAccount(acctNode *xmlNode, format Format, recIdx int) (Account,
 	}
 
 	if format.family == FamilyStatement {
-		// PHP Camt053\Decoder\Message::getAccount falls back to Othr even if absent;
-		// in strict mode require a valid account identification.
-		return Account{}, newRecordParseError(ErrInvalidMessage, "Acct", "Id", recIdx, -1)
+		// PHP Camt053\Decoder\Message::getAccount reads Othr whether or not it is there and
+		// returns an OtherAccount with an empty identification; the XSD refuses the document
+		// in strict mode, before the decoder runs.
+		return Account{Kind: AccountKindOther}, nil
 	}
 	return Account{}, newRecordParseError(ErrInvalidMessage, "Acct", "Id", recIdx, -1)
 }
@@ -828,7 +932,29 @@ func decodeOtherAccount(othrNode *xmlNode) Account {
 	return acct
 }
 
-func (r *Reader) decodeBalance(balNode *xmlNode, recIdx int) (Balance, bool, error) {
+func (r *Reader) decodeBalance(balNode *xmlNode, format Format, recIdx int) (Balance, bool, error) {
+	// In strict mode the XSD's BalanceType is required: CdOrPrtry in every format but
+	// camt.052.001.01, which has Cd or Prtry directly under Tp.
+	tpNode := balNode.child("Tp")
+	if r.strictValidation {
+		if tpNode == nil {
+			return Balance{}, false, newRecordParseError(ErrInvalidMessage, "Bal", "Tp", recIdx, -1)
+		}
+		if format == FormatCamt052V01 {
+			if tpNode.child("Cd") == nil && tpNode.child("Prtry") == nil {
+				return Balance{}, false, newRecordParseError(ErrInvalidMessage, "Bal", "Tp", recIdx, -1)
+			}
+		} else {
+			// BalanceType5Choice and BalanceType10Choice are a choice of Cd or Prtry.
+			choice := tpNode.child("CdOrPrtry")
+			if choice == nil {
+				return Balance{}, false, newRecordParseError(ErrInvalidMessage, "Bal", "Tp", recIdx, -1)
+			}
+			if choice.child("Cd") == nil && choice.child("Prtry") == nil {
+				return Balance{}, false, newRecordParseError(ErrInvalidMessage, "Bal", "CdOrPrtry", recIdx, -1)
+			}
+		}
+	}
 	amtNode := balNode.child("Amt")
 	if amtNode == nil {
 		return Balance{}, false, newRecordParseError(ErrInvalidAmount, "Bal", "Amt", recIdx, -1)
@@ -848,7 +974,6 @@ func (r *Reader) decodeBalance(balNode *xmlNode, recIdx int) (Balance, bool, err
 		return Balance{}, false, newRecordParseError(ErrInvalidDate, "Bal", "Dt", recIdx, -1)
 	}
 
-	tpNode := balNode.child("Tp")
 	if tpNode == nil || tpNode.child("CdOrPrtry") == nil {
 		return Balance{}, false, nil
 	}
@@ -906,6 +1031,9 @@ func (r *Reader) decodeEntry(
 	if err != nil {
 		return Entry{}, newRecordParseError(ErrInvalidAmount, "Ntry", "Amt", recIdx, entryIdx)
 	}
+	if err := r.validateEntry(entryNode, format, recIdx, entryIdx); err != nil {
+		return Entry{}, err
+	}
 
 	entry := Entry{
 		RecordIndex:    recIdx,
@@ -948,14 +1076,14 @@ func (r *Reader) decodeEntry(
 	if ntryDtls := entryNode.child("NtryDtls"); ntryDtls != nil {
 		if btch := ntryDtls.child("Btch"); btch != nil {
 			if pmt := btch.child("PmtInfId"); pmt != nil && pmt.textValue() != "" {
-				v := strings.TrimSpace(pmt.textValue())
+				v := phpTrim(pmt.textValue())
 				entry.BatchPaymentID = &v
 			}
 		}
 		if tx := ntryDtls.child("TxDtls"); tx != nil {
 			if refs := tx.child("Refs"); refs != nil {
 				if pmt := refs.child("PmtInfId"); pmt != nil && pmt.textValue() != "" {
-					v := strings.TrimSpace(pmt.textValue())
+					v := phpTrim(pmt.textValue())
 					entry.BatchPaymentID = &v
 				}
 			}
@@ -999,6 +1127,33 @@ func (r *Reader) decodeEntry(
 	return entry, nil
 }
 
+// validateEntry applies the XSD's rules for Ntry in strict mode: Sts and BkTxCd are required,
+// Sts is a code in the .001.08 formats and text before that, and camt.052.001.01 has no
+// NtryDtls (its TxDtls sit directly under Ntry, where the PHP decoder does not read them).
+func (r *Reader) validateEntry(entryNode *xmlNode, format Format, recIdx, entryIdx int) error {
+	if !r.strictValidation {
+		return nil
+	}
+	sts := entryNode.child("Sts")
+	if sts == nil {
+		return newRecordParseError(ErrInvalidMessage, "Ntry", "Sts", recIdx, entryIdx)
+	}
+	if format.version == "08" {
+		if sts.child("Cd") == nil && sts.child("Prtry") == nil {
+			return newRecordParseError(ErrInvalidMessage, "Ntry", "Sts", recIdx, entryIdx)
+		}
+	} else if sts.textValue() == "" {
+		return newRecordParseError(ErrInvalidMessage, "Ntry", "Sts", recIdx, entryIdx)
+	}
+	if entryNode.child("BkTxCd") == nil {
+		return newRecordParseError(ErrInvalidMessage, "Ntry", "BkTxCd", recIdx, entryIdx)
+	}
+	if format == FormatCamt052V01 && entryNode.child("NtryDtls") != nil {
+		return newRecordParseError(ErrInvalidMessage, "Ntry", "NtryDtls", recIdx, entryIdx)
+	}
+	return nil
+}
+
 func decodeStatus(stsNode *xmlNode) *string {
 	if stsNode == nil {
 		return nil
@@ -1011,7 +1166,8 @@ func decodeStatus(stsNode *xmlNode) *string {
 		v := prtry.textValue()
 		return &v
 	}
-	if v := strings.TrimSpace(stsNode.textValue()); v != "" {
+	// As in PHP, the text is taken as it is, spaces included.
+	if v := stsNode.textValue(); v != "" {
 		return &v
 	}
 	return nil
@@ -1092,6 +1248,21 @@ func (r *Reader) decodeTransactionDetail(
 	if entryCdtDbtInd == Credit || entryCdtDbtInd == Debit {
 		c := entryCdtDbtInd
 		detail.CreditDebitIndicator = &c
+	}
+	if r.strictValidation {
+		// The XSD requires Amt in a TxDtls of camt.052.001.04, .06, camt.053.001.03, .04 and
+		// camt.054.001.04; it is optional in the .001.08 formats. Their Refs allows one Prtry,
+		// where later versions allow any number.
+		switch format {
+		case FormatCamt052V04, FormatCamt052V06, FormatCamt053V03, FormatCamt053V04, FormatCamt054V04:
+			if txNode.child("Amt") == nil {
+				return EntryTransactionDetail{}, newRecordParseError(ErrInvalidMessage, "TxDtls", "Amt", recIdx, entryIdx)
+			}
+		case FormatCamt052V02, FormatCamt053V02, FormatCamt054V02:
+			if refs := txNode.child("Refs"); refs != nil && len(refs.childrenByName("Prtry")) > 1 {
+				return EntryTransactionDetail{}, newRecordParseError(ErrInvalidMessage, "Refs", "Prtry", recIdx, entryIdx)
+			}
+		}
 	}
 
 	if refsNode := txNode.child("Refs"); refsNode != nil {

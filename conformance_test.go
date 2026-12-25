@@ -328,6 +328,8 @@ func makeConformanceReader(t *testing.T, c map[string]any) *Reader {
 	return NewReader(opts...)
 }
 
+// phpFormatToGoLayout maps the PHP date format letters Genkgo\Camt feeds use onto a Go layout.
+// A backslash makes the next letter a literal, as in PHP.
 func phpFormatToGoLayout(phpFmt string) string {
 	s := strings.TrimPrefix(phpFmt, "!")
 	repl := strings.NewReplacer(
@@ -337,8 +339,18 @@ func phpFormatToGoLayout(phpFmt string) string {
 		"H", "15",
 		"i", "04",
 		"s", "05",
+		"P", "Z07:00",
 	)
-	return repl.Replace(s)
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			out.WriteByte(s[i+1])
+			i++
+			continue
+		}
+		out.WriteByte(s[i])
+	}
+	return repl.Replace(out.String())
 }
 
 func dumpConformanceDate(t *time.Time) any {

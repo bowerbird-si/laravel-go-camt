@@ -125,6 +125,7 @@ func TestCookbookRecipes(t *testing.T) {
       <Id>STMT-V08-1</Id>
       <CreDtTm>2026/03/10</CreDtTm>
       <Acct><Id><Othr><Id>ACCT-0001</Id></Othr></Id></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">0.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026/03/10</Dt></Dt></Bal>
     </Stmt>
   </BkToCstmrStmt>
 </Document>`

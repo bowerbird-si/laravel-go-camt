@@ -444,18 +444,35 @@ func TestParseAll12Formats(t *testing.T) {
 			if f.hasOriginalBusinessQuery() {
 				origBizQry = `<OrgnlBizQry><MsgId>ORIG-001</MsgId><MsgNmId>camt.060</MsgNmId><CreDtTm>2026-03-10T09:00:00Z</CreDtTm></OrgnlBizQry>`
 			}
+			// camt.052.001.01 has no CdOrPrtry: its balance type is Cd or Prtry.
 			balXML := ""
 			if f.Family() != FamilyNotification {
-				balXML = `<Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">10.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-10</Dt></Dt></Bal>`
+				balanceType := `<Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp>`
+				if f == FormatCamt052V01 {
+					balanceType = `<Tp><Cd>OPBD</Cd></Tp>`
+				}
+				balXML = `<Bal>` + balanceType + `<Amt Ccy="EUR">10.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-10</Dt></Dt></Bal>`
 			}
 			acctXML := `<Othr><Id>ACCT-0001</Id><SchmeNm><Cd>BBAN</Cd></SchmeNm><Issr>EXAMPLE</Issr></Othr>`
 			if f == FormatCamt052V01 {
 				acctXML = `<BBAN>000000000001</BBAN>`
 			}
+			// PHP's camt.054 decoder may omit CreDtTm; every other record must have it.
 			creDtTm := `<CreDtTm>2026-03-10T10:00:00Z</CreDtTm>`
-			if f == FormatCamt054V08 {
-				// Optional CreDtTm on camt.054 v08 notification.
+			if f.Version() == "08" && f.Family() == FamilyNotification {
 				creDtTm = ""
+			}
+			// camt.052.001.01 has its TxDtls directly under Ntry (the PHP decoder does not read
+			// them there); every other format wraps them in NtryDtls. camt.052.001.04 and .06,
+			// camt.053.001.03 and .04 and camt.054.001.04 require Amt in a TxDtls.
+			txAmount := ""
+			switch f {
+			case FormatCamt052V04, FormatCamt052V06, FormatCamt053V03, FormatCamt053V04, FormatCamt054V04:
+				txAmount = `<Amt Ccy="EUR">5.00</Amt>`
+			}
+			details := fmt.Sprintf(`<TxDtls>%s<RltdPties>%s</RltdPties></TxDtls>`, txAmount, partyXML)
+			if f != FormatCamt052V01 {
+				details = "<NtryDtls>" + details + "</NtryDtls>"
 			}
 
 			doc := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -476,15 +493,11 @@ func TestParseAll12Formats(t *testing.T) {
         <CdtDbtInd>CRDT</CdtDbtInd>
         %s
         <BkTxCd/>
-        <NtryDtls>
-          <TxDtls>
-            <RltdPties>%s</RltdPties>
-          </TxDtls>
-        </NtryDtls>
+        %s
       </Ntry>
     </%s>
   </%s>
-</Document>`, f.XMLNS(), f.rootElement, f.MsgID(), origBizQry, f.recordTag, creDtTm, acctXML, balXML, statusXML, partyXML, f.recordTag, f.rootElement)
+</Document>`, f.XMLNS(), f.rootElement, f.MsgID(), origBizQry, f.recordTag, creDtTm, acctXML, balXML, statusXML, details, f.recordTag, f.rootElement)
 
 			msg, err := ParseString(doc)
 			if err != nil {
@@ -496,8 +509,8 @@ func TestParseAll12Formats(t *testing.T) {
 			if len(msg.Records) != 1 {
 				t.Fatalf("Records len = %d, want 1", len(msg.Records))
 			}
-			if f == FormatCamt054V08 && msg.Records[0].CreatedOn != nil {
-				t.Errorf("expected nil CreatedOn on camt.054 v08 notification without CreDtTm")
+			if creDtTm == "" && msg.Records[0].CreatedOn != nil {
+				t.Errorf("expected nil CreatedOn on %s record without CreDtTm", f.MsgID())
 			}
 			if f.hasOriginalBusinessQuery() {
 				if msg.GroupHeader.OriginalBusinessQuery == nil || msg.GroupHeader.OriginalBusinessQuery.MessageID != "ORIG-001" {
@@ -565,8 +578,9 @@ func TestSecurityLimitsAndUnsafeXML(t *testing.T) {
     <Stmt>
       <Id>S1</Id><CreDtTm>2026-03-10T10:00:00Z</CreDtTm>
       <Acct><Id><Othr><Id>ACCT-1</Id></Othr></Id></Acct>
-      <Ntry><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts></Ntry>
-      <Ntry><Amt Ccy="EUR">2.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts></Ntry>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">0.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-10</Dt></Dt></Bal>
+      <Ntry><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BkTxCd/></Ntry>
+      <Ntry><Amt Ccy="EUR">2.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BkTxCd/></Ntry>
     </Stmt>
   </BkToCstmrStmt>
 </Document>`
@@ -651,6 +665,7 @@ func TestSecurityLimitsAndUnsafeXML(t *testing.T) {
     <Stmt>
       <Id>S1</Id><CreDtTm>2026-03-10T10:00:00Z</CreDtTm>
       <Acct><Id><Othr><Id>ACCT-0001</Id></Othr></Id></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">0.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-10</Dt></Dt></Bal>
     </Stmt>
   </BkToCstmrStmt>
 </Document>`
@@ -679,6 +694,7 @@ func TestCustomDateLayoutAndFormatFilter(t *testing.T) {
     <Stmt>
       <Id>S1</Id><CreDtTm>2026/03/10</CreDtTm>
       <Acct><Id><Othr><Id>ACCT-0001</Id></Othr></Id></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">0.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026/03/09</Dt></Dt></Bal>
     </Stmt>
   </BkToCstmrStmt>
 </Document>`

@@ -20,8 +20,8 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
 - **Default maximum records (`MaxRecords`):** `10,000` `<Rpt>`, `<Stmt>`, or `<Ntfctn>` records per message.
 - **Default maximum entries (`MaxEntries`):** `100,000` `<Ntry>` entries across the message.
 - **Default maximum transaction details (`MaxTransactionDetails`):** `200,000` `<TxDtls>` items across the message.
-- **Default maximum text node length (`MaxTextBytes`):** `64 KiB` (`65,536` bytes) accumulated per text element.
-- **Linear time complexity:** Single streaming token pass over XML (`encoding/xml.Decoder` in strict mode with `Entity = map[string]string{}`); no backtracking regular expressions or quadratic scans.
+- **Default maximum text node length (`MaxTextBytes`):** `64 KiB` (`65,536` bytes) accumulated per text element, and the same for each attribute value (the limit is applied after references are resolved, so a reference cannot grow a value past it).
+- **Linear time complexity:** Single streaming token pass over XML (`encoding/xml.Decoder` in strict mode with `Entity = map[string]string{}`); no backtracking regular expressions or quadratic scans. Each lookup of a child element scans that element's own children once; `proportion_test.go` parses entries, records, transaction details, unread elements and namespace declarations at n and 4n and fails when the larger takes more than ten times the smaller.
 
 ## 3. Threats and mitigations
 
@@ -32,6 +32,9 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
   - Reject any XML directive (`xml.Directive`, such as `<!DOCTYPE ...>` or `<!ENTITY ...>`) immediately with `ErrUnsafeXML`, regardless of whether strict schema validation is enabled or disabled.
   - Configure `encoding/xml.Decoder` with `Strict = true` and an empty `Entity` map (only the five predefined XML entities `&lt;`, `&gt;`, `&amp;`, `&apos;`, `&quot;` and numeric character references are permitted).
   - Never resolve external schemas, DTDs, or network resources; the pure-Go parser makes zero network calls and has no C/libxml2 bindings.
+  - `encoding/xml` refuses the characters XML 1.0 keeps out of a document, raw or written as a reference, in element text, in CDATA sections and in attribute values; the reader checks the comments and the processing instructions, which it leaves open.
+  - The root element must be the document's first element and the last: text before it (other than whitespace, a comment or a processing instruction), text after it and a second root element are `ErrInvalidXML`.
+  - What XML 1.0 keeps out of a well-formed document is refused, as libxml2 refuses it: an XML declaration that is not first and once, `xml` as a target in another spelling, a processing instruction whose target is not followed by whitespace, `]]>` in character data, and an attribute named twice.
 
 ### 3.2 Resource exhaustion via deep nesting or high element counts
 
@@ -52,21 +55,21 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
 - **Threat:** Converting decimal amounts through `float64` loses precision on large values or produces scientific notation (e.g. `1e-5`), corrupting financial amounts or signs.
 - **Mitigation:**
   - Parse `<Amt Ccy="...">` strings purely as exact base-10 integers and fractional digits; zero `float64` operations exist in money parsing or representation.
-  - Validate the 3-letter ISO 4217 currency code against the embedded ISO 4217 subunit table, round excess fractional digits half away from zero in exact base-10 arithmetic (matching `moneyphp/money`), and check for signed `int64` overflow on every step.
-  - Apply `DBIT` negation directly to the exact integer amount, normalizing `-0` to `0`.
+  - Read the amount with the syntax of PHP's `DecimalMoneyParser` (`^(-)?(\d+)?\.?(\d+)?$`, a digit in it), upper-case the currency code as `Money\Currency` does, look it up in the 179-code table of `moneyphp/money` v4.10.0, round excess fractional digits half away from zero in exact base-10 arithmetic (matching `moneyphp/money`), and check for signed `int64` overflow on every step. Nothing of the amount reaches an error message.
+  - Apply `DBIT` negation directly to the exact integer amount, normalizing `-0` to `0`. PHP negates a debit through a float, which rounds amounts with more than 14 significant digits.
 
 ### 3.5 Invalid dates, datetimes, and IBANs
 
 - **Threat:** Impossible calendar dates (`2026-02-30`), malformed timestamps, or syntactically invalid/mis-typed IBANs pass silently into accounting workflows.
 - **Mitigation:**
-  - Parse ISO 20022 date (`YYYY-MM-DD`) and datetime (`YYYY-MM-DDTHH:MM:SS[.fff][Z|±HH:MM]`) values strictly, validating calendar bounds and rejecting empty or impossible dates with `ErrInvalidDate`.
-  - Validate IBANs against the ISO 13616 country registry (country code, exact length, ASCII alphanumeric structure) and ISO 7064 mod-97-10 checksum (`== 1`), rejecting invalid values with `ErrInvalidIBAN`.
+  - Parse ISO 20022 date (`YYYY-MM-DD`) and datetime (`YYYY-MM-DDTHH:MM:SS[.fff][Z|±HH:MM]`) values by position on bytes, never with a regular expression or a recursive descent, validating calendar bounds and rejecting empty or impossible dates with `ErrInvalidDate`. The year is four digits, so every field is bounded; the leap second and `24:00:00` are placed on the moment they name.
+  - Normalize an IBAN as `jschaedl/iban-validation` does for PHP, then validate it against the ISO 13616 country registry (country code, exact length, BBAN structure `n`/`a`/`c`) and the ISO 7064 mod-97-10 checksum (`== 1`), rejecting invalid values with `ErrInvalidIBAN`. The raw IBAN never reaches an error message.
 
 ### 3.6 Privacy leaks in errors and logs
 
 - **Threat:** Parse failures or structured log statements record raw XML snippets, account IBANs, amounts, counterparty names, or local file paths in logs or error trackers.
 - **Mitigation:**
-  - Every `ParseError` exposes only the sentinel error, element/field name, and zero-based record/entry indices—never raw XML text, field values, or OS file paths.
+  - Every `ParseError` exposes only the sentinel error, element/field name, and zero-based record/entry indices—never raw XML text, field values, or OS file paths. An element name the document chose is cut to 120 printable ASCII characters in `Error()`, and every other character becomes `?`: `encoding/xml` lets any non-ASCII character into a name, and a name can be as long as the document.
   - All financial domain types implement `fmt.Formatter` and `json.Marshaler` to emit redacted placeholders (`camt.<Type>{…}` and `"[CAMT data redacted]"`).
 
 ### 3.7 Path traversal in `ReadFile` / `ParseFile`
@@ -78,4 +81,4 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
 
 ### 3.8 Fuzzing
 
-- **Requirement:** Provide Go native fuzz targets (`FuzzParseBytes`, `FuzzParseIBAN`, `FuzzParseMoney`) with a committed seed corpus covering all three CAMT families (`camt.052`, `camt.053`, `camt.054`), malformed XML, DTD/XXE payloads, deep nesting, boundary amounts, and IBAN strings, asserting no panics and bounded execution.
+- **Requirement:** Provide Go native fuzz targets (`FuzzParseBytes`, `FuzzParseIBAN`, `FuzzParseMoney`, `FuzzParseDate`) with a committed seed corpus covering all three CAMT families (`camt.052`, `camt.053`, `camt.054`), malformed XML, DTD/XXE payloads, deep nesting, boundary amounts, IBAN strings, and ISO 8601 date texts, asserting no panics and bounded execution.

@@ -3,7 +3,31 @@ package camt
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
+
+// echoLimit is the most characters of a name from the document that one error
+// message repeats.
+const echoLimit = 120
+
+// echo makes a name from the document safe to log: it stops after echoLimit
+// characters and every character that is not a printable ASCII one becomes `?`,
+// so a crafted element name can carry neither statement data nor a fake log line
+// into an error.
+func echo(name string) string {
+	var b strings.Builder
+	for _, c := range name {
+		if b.Len() == echoLimit {
+			return b.String() + "..."
+		}
+		if c >= 0x21 && c <= 0x7e {
+			b.WriteRune(c)
+		} else {
+			b.WriteByte('?')
+		}
+	}
+	return b.String()
+}
 
 var (
 	// ErrIO indicates the parser could not read the input. File paths and
@@ -44,8 +68,11 @@ var (
 	ErrInvalidIBAN = errors.New("invalid IBAN")
 )
 
-// ParseError locates a CAMT parsing failure without including raw XML text,
-// account numbers, IBANs, balances, or party names. Use errors.Is with a
+// ParseError locates a CAMT parsing failure: its cause, an element and a field,
+// and the record and entry they are in. It holds no value from the statement,
+// never an amount, an IBAN, a date or a name. The element and field are usually
+// names from the ISO 20022 schema; when they are a name the document chose,
+// Error() cuts them short and keeps printable ASCII only. Use errors.Is with a
 // sentinel error and errors.As to inspect Element, Field, or indices.
 type ParseError struct {
 	cause       error
@@ -92,11 +119,11 @@ func (e *ParseError) EntryIndex() int { return e.entryIndex }
 func (e *ParseError) Error() string {
 	msg := e.cause.Error()
 	if e.element != "" && e.field != "" {
-		msg = fmt.Sprintf("%s (%s.%s)", msg, e.element, e.field)
+		msg = fmt.Sprintf("%s (%s.%s)", msg, echo(e.element), echo(e.field))
 	} else if e.element != "" {
-		msg = fmt.Sprintf("%s (%s)", msg, e.element)
+		msg = fmt.Sprintf("%s (%s)", msg, echo(e.element))
 	} else if e.field != "" {
-		msg = fmt.Sprintf("%s (%s)", msg, e.field)
+		msg = fmt.Sprintf("%s (%s)", msg, echo(e.field))
 	}
 	if e.recordIndex >= 0 && e.entryIndex >= 0 {
 		return fmt.Sprintf("%s at record %d entry %d", msg, e.recordIndex, e.entryIndex)

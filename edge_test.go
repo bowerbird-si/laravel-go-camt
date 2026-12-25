@@ -57,7 +57,9 @@ func TestExtendedAccountsAndCamt054FinancialInstitution(t *testing.T) {
   </BkToCstmrDbtCdtNtfctn>
 </Document>`
 
-	msg, err := ParseString(doc)
+	// A UPIC account is not in the camt.054.001.08 XSD, which offers IBAN and Othr only, so the
+	// document is read with validation off, as PHP reads it with disableXsdValidation().
+	msg, err := NewReader(WithoutXSDValidation()).ReadString(doc)
 	if err != nil {
 		t.Fatalf("ParseString camt.054 v08 failed: %v", err)
 	}
@@ -106,7 +108,7 @@ func TestAdditionalLimitsBOMAndConcurrency(t *testing.T) {
       <Id>R1</Id><CreDtTm>2026-03-10T10:00:00Z</CreDtTm>
       <Acct><Id><Othr><Id>ACCT-1</Id></Othr></Id></Acct>
       <Ntry>
-        <Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+        <Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BkTxCd/>
         <NtryDtls><TxDtls><AddtlTxInf>Note</AddtlTxInf></TxDtls></NtryDtls>
       </Ntry>
     </Rpt>
@@ -128,7 +130,6 @@ func TestAdditionalLimitsBOMAndConcurrency(t *testing.T) {
 
 	// MaxRecords
 	lim = DefaultLimits()
-	lim.MaxRecords = 0 // 0 means unlimited? Wait: test 1 with 2 records.
 	twoRecDoc := strings.Replace(baseDoc, "</Rpt>", "</Rpt><Rpt><Id>R2</Id><CreDtTm>2026-03-10T10:00:00Z</CreDtTm><Acct><Id><Othr><Id>ACCT-2</Id></Othr></Id></Acct></Rpt>", 1)
 	lim.MaxRecords = 1
 	if _, err := NewReader(WithLimits(lim)).ReadString(twoRecDoc); !errors.Is(err, ErrLimitExceeded) {
@@ -190,5 +191,51 @@ func TestParseErrorFormattingOmitsSecrets(t *testing.T) {
 	want := fmt.Sprintf("%s (Ntry.Amt) at record 2 entry 5", ErrInvalidAmount.Error())
 	if got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+// A name the document chose can be as long as the document, and encoding/xml
+// lets every non-ASCII character into a name. An error message stays short and
+// printable, so it can carry neither statement data nor a fake log line.
+func TestErrorMessagesCutNamesFromTheDocument(t *testing.T) {
+	longName := strings.Repeat("A", 5_000)
+	cut := strings.Repeat("A", echoLimit) + "..."
+	statement := func(recordBody string) string {
+		return parityDocument(t, "camt.053.001.02", recordBody)
+	}
+	accountWithoutId := strings.Replace(parityDocument(t, "camt.053.001.02", parityBalance), parityAccount,
+		`<Acct><Id><`+longName+`/></Id></Acct>`, 1)
+	for name, doc := range map[string]string{
+		"element": statement(parityBalance + parityEntry("02", "") + `<` + longName + `/>`),
+		"group":   strings.Replace(statement(parityBalance), "</GrpHdr>", `<`+longName+`/></GrpHdr>`, 1),
+		"field":   accountWithoutId,
+		"depth":   strings.Repeat(`<`+longName+`>`, 70),
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := mustRefuse(t, NewReader(), doc)
+			msg := err.Error()
+			if !strings.Contains(msg, cut) || len(msg) > len(cut)+80 {
+				t.Errorf("message is %d bytes long and does not stop the name: %.160q", len(msg), msg)
+			}
+		})
+	}
+
+	// A value is never repeated, whatever its length.
+	err := mustRefuse(t, NewReader(), `<Document xmlns="`+longName+`"/>`)
+	if msg := err.Error(); strings.Contains(msg, "AAAA") || len(msg) > 80 {
+		t.Errorf("message = %.80q, want no part of the namespace", msg)
+	}
+
+	// A name may hold any Unicode letter and a combining mark: each becomes one `?`.
+	err = mustRefuse(t, NewReader(), statement(parityBalance+parityEntry("02", "")+"<XéY\u0301Z/>"))
+	if msg := err.Error(); !strings.Contains(msg, "X?Y?Z") || strings.ContainsAny(msg, "é\u0301") {
+		t.Errorf("message = %q, want the name as X?Y?Z", msg)
+	}
+
+	// U+202E makes the rest of a line read right to left and U+0085 ends a line in some
+	// terminals; encoding/xml lets neither into a name, so the syntax error carries nothing.
+	err = mustRefuse(t, NewReader(), statement(parityBalance+parityEntry("02", "")+"<X\u202eY\u0085Z/>"))
+	if msg := err.Error(); strings.ContainsAny(msg, "\u202e\u0085") || len(msg) > 80 {
+		t.Errorf("message = %q, want the plain syntax error", msg)
 	}
 }

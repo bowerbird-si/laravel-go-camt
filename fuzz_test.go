@@ -46,3 +46,15 @@ func FuzzParseMoney(f *testing.F) {
 		_, _ = ParseMoney(dec, ccy, CreditDebitIndicator(ind))
 	})
 }
+
+func FuzzParseDate(f *testing.F) {
+	for _, s := range []string{
+		"", "2026-03-10", "2026-03-10Z", "2026-03-10T10:00:00Z", "2026-03-10t10:00:00.123456789+0530",
+		"2026-03-10 10:00:00", " 2026-03-10\t", "2026-02-30", "2026-06-30T23:59:60Z", "2026-06-30T24:00:00Z",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		_, _ = ParseDate(raw)
+	})
+}

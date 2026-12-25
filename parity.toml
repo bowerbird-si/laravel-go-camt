@@ -12,13 +12,13 @@ url = "https://github.com/genkgo/camt"
 [fixtures]
 # The fixtures come from their owner, the Rust port of genkgo/camt.
 # `scripts/kit parity sync` copies them into `path`; ability ids are shared.
-count = 59
-source = "github.com/bowerbird-si/laravel-rust-camt@c23d05b3cfb54d7230e64fd545d572f07f3a7aab:conformance/fixtures"
+count = 145
+source = "github.com/bowerbird-si/laravel-rust-camt@5e5273fdf80b425d12981503aa7d292e9cc4dda5:conformance/fixtures"
 path = "testdata/conformance"
 
 [parity]
 level = "full"
-verified = 2026-12-15
+verified = 2026-12-25
 
 # --- Configuration and Reader ---
 
@@ -39,8 +39,8 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/config-custom-formats-accept",
-  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/config-custom-formats-reject",
   "testdata/conformance/config_and_reader.json#config-custom-formats-accept",
+  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/config-custom-formats-reject",
   "testdata/conformance/config_and_reader.json#config-custom-formats-reject",
 ]
 
@@ -49,14 +49,42 @@ id = "config.xsd_validation"
 upstream = "Config::disableXsdValidation() / Config::getXsdValidation() and XSD validation on decode"
 status = "diverged"
 core = true
-reason = "Uses pure-Go structural ISO 20022 validation covering namespaces, root containers, required elements, cardinalities, and value formats for all 12 supported CAMT versions rather than shipping ISO-copyrighted XSD files or linking libxml2; exotic XSD facet checks outside the core schema rules may differ."
+reason = "PHP validates a document with libxml2 against the bundled ISO 20022 XSD files. The port checks the same required elements and value formats in pure Go, without the XSD files or a C library. It never refuses a document the XSD accepts, except a camt.052 or camt.053 record of the .001.08 formats without CreDtTm, which PHP's own decoders cannot read. It does not check the order of elements, the number of times an element may repeat, maximum text lengths, every lexical form (a lower-case currency code, a status with spaces around it, a date-time with a lower-case `t`, a second 60 or an hour 24 that is not midnight, a date where the XSD wants a date-time) or that an amount is not negative, so a document PHP rejects with an XSD error may parse. With validation off, the port reads what PHP's decoders read: no balances, an entry without status, a statement without an account."
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/config-disable-xsd",
-  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-xsd-invalid-rejected",
-  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-xsd-disabled-lenient",
   "testdata/conformance/config_and_reader.json#config-disable-xsd",
+  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-xsd-invalid-rejected",
   "testdata/conformance/config_and_reader.json#reader-xsd-invalid-rejected",
+  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-xsd-disabled-lenient",
   "testdata/conformance/config_and_reader.json#reader-xsd-disabled-lenient",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-identifiers-of-spaces",
+  "testdata/conformance/camt053.json#camt053-v02-identifiers-of-spaces",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-amount-leading-dot",
+  "testdata/conformance/camt053.json#camt053-v02-amount-leading-dot",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-amount-padded",
+  "testdata/conformance/camt053.json#camt053-v02-amount-padded",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v04-txdetails-without-amount-rejected",
+  "testdata/conformance/camt053.json#camt053-v04-txdetails-without-amount-rejected",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-txdetails-without-amount",
+  "testdata/conformance/camt053.json#camt053-v08-txdetails-without-amount",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v04-txdetails-without-amount-rejected",
+  "testdata/conformance/camt052.json#camt052-v04-txdetails-without-amount-rejected",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v08-txdetails-without-amount",
+  "testdata/conformance/camt052.json#camt052-v08-txdetails-without-amount",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v04-txdetails-without-amount-rejected",
+  "testdata/conformance/camt054.json#camt054-v04-txdetails-without-amount-rejected",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-txdetails-without-amount",
+  "testdata/conformance/camt054.json#camt054-v08-txdetails-without-amount",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-without-balances",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-without-balances",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-balance-without-type",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-balance-without-type",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-entry-without-status-and-code",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-entry-without-status-and-code",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-statement-without-account",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-statement-without-account",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-unknown-elements-skipped",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-unknown-elements-skipped",
 ]
 
 [[ability]]
@@ -67,6 +95,10 @@ core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-minimal",
   "testdata/conformance/camt053.json#camt053-v02-minimal",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-negative-amount",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-negative-amount",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-amount-lowercase-currency",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-amount-lowercase-currency",
 ]
 
 [[ability]]
@@ -76,8 +108,8 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-valid-file",
-  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-missing-file",
   "testdata/conformance/config_and_reader.json#reader-valid-file",
+  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-missing-file",
   "testdata/conformance/config_and_reader.json#reader-missing-file",
 ]
 
@@ -97,15 +129,55 @@ upstream = "Reader rejects empty documents, malformed XML, unsupported xmlns, an
 status = "covered"
 core = true
 tests = [
+  "decoder_test.go::TestSecurityLimitsAndUnsafeXML",
   "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-empty-document",
-  "decoder_test.go::TestSecurityLimitsAndUnsafeXML/rejects_doctype_xxe",
   "testdata/conformance/config_and_reader.json#reader-empty-document",
+  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-malformed-xml",
   "testdata/conformance/config_and_reader.json#reader-malformed-xml",
+  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-unknown-xmlns",
   "testdata/conformance/config_and_reader.json#reader-unknown-xmlns",
+  "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-invalid-iban-rejected",
   "testdata/conformance/config_and_reader.json#reader-invalid-iban-rejected",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-lenient-report-without-created-on-rejected",
+  "testdata/conformance/camt052.json#camt052-v02-lenient-report-without-created-on-rejected",
 ]
 
+[[ability]]
+id = "reader.xml_hardening"
+upstream = "Reader::readString() and Reader::readFile() on untrusted XML, where PHP uses libxml2 (DOMDocument and SimpleXMLElement)"
+status = "diverged"
+core = true
+reason = "Every <!DOCTYPE> directive and every entity reference but XML's five predefined ones and a character reference is rejected, characters XML 1.0 forbids and content outside the root element are refused, and the input must be UTF-8; libxml2 reads a DTD, expands the entities it defines and honours a declared encoding. Limits bound the bytes, depth, element count, text and attribute size and the numbers of records, entries and transaction details, and the reader never recurses on the document."
+tests = [
+  "decoder_test.go::TestSecurityLimitsAndUnsafeXML",
+  "php_parity_test.go::TestOnlyWellFormedXMLIsRead",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-xml-comment-control-char",
+  "testdata/conformance/camt053.json#camt053-xml-comment-control-char",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-xml-pi-control-char",
+  "testdata/conformance/camt053.json#camt053-xml-pi-control-char",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-xml-cdata-end-in-text",
+  "testdata/conformance/camt053.json#camt053-xml-cdata-end-in-text",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-xml-comment-with-del",
+  "testdata/conformance/camt053.json#camt053-xml-comment-with-del",
+  "php_parity_test.go::TestTextIsReadAsWritten",
+  "edge_test.go::TestAdditionalLimitsBOMAndConcurrency",
+  "php_parity_test.go::TestAttributeValuesAreBoundedLikeText",
+  "proportion_test.go::TestWorkGrowsWithTheDocument",
+]
+
+[[ability]]
+id = "reader.error_messages"
+upstream = "ReaderException, InvalidMessageException, InvalidArgumentException and the money and date exceptions PHP throws while reading"
+status = "diverged"
+core = false
+reason = "An error names the rule and the element that failed and never repeats a value from the statement, where PHP's exceptions quote the IBAN, amount or date that failed. An element name the document chose is cut to 120 printable ASCII characters and every other character becomes ?, so a crafted document can put neither data nor fake log lines into a message."
+
 # --- Supported Message Formats ---
+tests = [
+  "edge_test.go::TestParseErrorFormattingOmitsSecrets",
+  "money_test.go::TestParseMoneyErrors",
+  "edge_test.go::TestErrorMessagesCutNamesFromTheDocument",
+]
 
 [[ability]]
 id = "camt052.v01"
@@ -114,8 +186,8 @@ status = "covered"
 core = false
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v01-bban",
-  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v01-upic-and-proprietary",
   "testdata/conformance/camt052.json#camt052-v01-bban",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v01-upic-and-proprietary",
   "testdata/conformance/camt052.json#camt052-v01-upic-and-proprietary",
 ]
 
@@ -126,9 +198,11 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-iban-and-name",
-  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-other-account",
   "testdata/conformance/camt052.json#camt052-v02-iban-and-name",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-other-account",
   "testdata/conformance/camt052.json#camt052-v02-other-account",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-lenient-report-without-created-on-rejected",
+  "testdata/conformance/camt052.json#camt052-v02-lenient-report-without-created-on-rejected",
 ]
 
 [[ability]]
@@ -139,6 +213,8 @@ core = false
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v04-metadata",
   "testdata/conformance/camt052.json#camt052-v04-metadata",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v04-txdetails-without-amount-rejected",
+  "testdata/conformance/camt052.json#camt052-v04-txdetails-without-amount-rejected",
 ]
 
 [[ability]]
@@ -159,6 +235,8 @@ core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v08-basic",
   "testdata/conformance/camt052.json#camt052-v08-basic",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v08-txdetails-without-amount",
+  "testdata/conformance/camt052.json#camt052-v08-txdetails-without-amount",
 ]
 
 [[ability]]
@@ -168,9 +246,17 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-minimal",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-iban-and-name",
   "testdata/conformance/camt053.json#camt053-v02-minimal",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-iban-and-name",
   "testdata/conformance/camt053.json#camt053-v02-iban-and-name",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-identifiers-of-spaces",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-identifiers-of-spaces",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-statement-without-account",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-statement-without-account",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-entry-status-keeps-spaces",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-entry-status-keeps-spaces",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-party-name-keeps-spaces",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-party-name-keeps-spaces",
 ]
 
 [[ability]]
@@ -191,6 +277,8 @@ core = false
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v04-charges-and-tx-amount",
   "testdata/conformance/camt053.json#camt053-v04-charges-and-tx-amount",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v04-txdetails-without-amount-rejected",
+  "testdata/conformance/camt053.json#camt053-v04-txdetails-without-amount-rejected",
 ]
 
 [[ability]]
@@ -201,6 +289,8 @@ core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-basic",
   "testdata/conformance/camt053.json#camt053-v08-basic",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-txdetails-without-amount",
+  "testdata/conformance/camt053.json#camt053-v08-txdetails-without-amount",
 ]
 
 [[ability]]
@@ -211,6 +301,8 @@ core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v02-basic",
   "testdata/conformance/camt054.json#camt054-v02-basic",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v02-lenient-notification-without-created-on",
+  "testdata/conformance/camt054.json#camt054-v02-lenient-notification-without-created-on",
 ]
 
 [[ability]]
@@ -221,6 +313,8 @@ core = false
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v04-original-business-query",
   "testdata/conformance/camt054.json#camt054-v04-original-business-query",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v04-txdetails-without-amount-rejected",
+  "testdata/conformance/camt054.json#camt054-v04-txdetails-without-amount-rejected",
 ]
 
 [[ability]]
@@ -228,14 +322,16 @@ id = "camt054.v08"
 upstream = "Camt054\\MessageFormat\\V08 (camt.054.001.08, BankToCustomerDebitCreditNotificationV08)"
 status = "covered"
 core = true
-tests = [
-  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-with-uetr-and-pagination",
-  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-no-ntfctn-credttm",
-  "testdata/conformance/camt054.json#camt054-v08-with-uetr-and-pagination",
-  "testdata/conformance/camt054.json#camt054-v08-no-ntfctn-credttm",
-]
 
 # --- Group Header, Records, Accounts, Balances ---
+tests = [
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-with-uetr-and-pagination",
+  "testdata/conformance/camt054.json#camt054-v08-with-uetr-and-pagination",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-no-ntfctn-credttm",
+  "testdata/conformance/camt054.json#camt054-v08-no-ntfctn-credttm",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-txdetails-without-amount",
+  "testdata/conformance/camt054.json#camt054-v08-txdetails-without-amount",
+]
 
 [[ability]]
 id = "message.group_header"
@@ -244,8 +340,8 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-group-header",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-org-id-legacy-fields",
   "testdata/conformance/camt053.json#camt053-v02-full-group-header",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-org-id-legacy-fields",
   "testdata/conformance/camt053.json#camt053-v02-org-id-legacy-fields",
 ]
 
@@ -256,8 +352,8 @@ status = "covered"
 core = false
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v04-original-business-query",
-  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-with-uetr-and-pagination",
   "testdata/conformance/camt054.json#camt054-v04-original-business-query",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-with-uetr-and-pagination",
   "testdata/conformance/camt054.json#camt054-v08-with-uetr-and-pagination",
 ]
 
@@ -278,11 +374,17 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v04-metadata",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-group-header",
-  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-no-ntfctn-credttm",
   "testdata/conformance/camt052.json#camt052-v04-metadata",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-group-header",
   "testdata/conformance/camt053.json#camt053-v02-full-group-header",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-identifiers-of-spaces",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-identifiers-of-spaces",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v08-no-ntfctn-credttm",
   "testdata/conformance/camt054.json#camt054-v08-no-ntfctn-credttm",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v02-lenient-notification-without-created-on",
+  "testdata/conformance/camt054.json#camt054-v02-lenient-notification-without-created-on",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-lenient-report-without-created-on-rejected",
+  "testdata/conformance/camt052.json#camt052-v02-lenient-report-without-created-on-rejected",
 ]
 
 [[ability]]
@@ -291,13 +393,26 @@ upstream = "Iban validation/normalisation/equals and DTO\\IbanAccount (IBAN + op
 status = "covered"
 core = true
 tests = [
+  "iban_test.go::TestParseIBANNormalisesLikePHP",
+  "iban_test.go::TestIBANRefusesTheWrongBBANStructure",
   "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-valid-be",
-  "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-valid-nl-spaced-lowercase",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-iban-and-name",
   "testdata/conformance/utilities.json#iban-valid-be",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-valid-nl-spaced-lowercase",
   "testdata/conformance/utilities.json#iban-valid-nl-spaced-lowercase",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-prefixed",
+  "testdata/conformance/utilities.json#iban-prefixed",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-iiban-prefixed-lowercase",
+  "testdata/conformance/utilities.json#iban-iiban-prefixed-lowercase",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-invalid-checksum-00",
   "testdata/conformance/utilities.json#iban-invalid-checksum-00",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-letter-where-a-digit-belongs-error",
+  "testdata/conformance/utilities.json#iban-letter-where-a-digit-belongs-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-wrong-length-for-country-error",
+  "testdata/conformance/utilities.json#iban-wrong-length-for-country-error",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-iban-and-name",
   "testdata/conformance/camt053.json#camt053-v02-iban-and-name",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-iban-spaced-lowercase",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-iban-spaced-lowercase",
 ]
 
 [[ability]]
@@ -307,13 +422,17 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v01-bban",
-  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v01-upic-and-proprietary",
-  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-other-account",
-  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-related-party-account-variants",
   "testdata/conformance/camt052.json#camt052-v01-bban",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v01-upic-and-proprietary",
   "testdata/conformance/camt052.json#camt052-v01-upic-and-proprietary",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-other-account",
   "testdata/conformance/camt052.json#camt052-v02-other-account",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v02-related-party-account-variants",
   "testdata/conformance/camt052.json#camt052-v02-related-party-account-variants",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-statement-without-account",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-statement-without-account",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-account-without-identification",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-account-without-identification",
 ]
 
 [[ability]]
@@ -321,47 +440,136 @@ id = "record.balances"
 upstream = "DTO\\Balance across all 9 balance types (OPBD/PRCD, OPAV, CLBD, CLAV, FWAV, INFO, ITBD, ITAV, XPCD) with Dt/DtTm"
 status = "covered"
 core = true
+
+# --- Money and Dates ---
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-all-balance-types",
   "testdata/conformance/camt053.json#camt053-v02-all-balance-types",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-without-balances",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-without-balances",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-balance-without-type",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-balance-without-type",
 ]
-
-# --- Money and Dates ---
 
 [[ability]]
 id = "money.factory"
 upstream = "Util\\MoneyFactory exact decimal money parsing, ISO 4217 currency subunits, CRDT/DBIT sign handling"
-status = "covered"
+status = "diverged"
 core = true
+reason = "The port parses the same amount syntax into exact int64 minor units. PHP negates a debit through a float, (string) ((float) $amount * -1), which rounds amounts with more than 14 significant digits and fails for very large ones; the port negates exactly. The same float lets 1e5 or +10.00 through in PHP for a debit, where the port refuses it. An empty amount is an error where PHP, with validation off, returns a zero Money, and an amount is bounded by int64 where PHP keeps longer ones as strings."
 tests = [
+  "money_test.go::TestParseMoney",
+  "money_test.go::TestParseMoneyErrors",
   "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-credit",
-  "money_test.go::TestParseMoney/large_exact_18_digits",
   "testdata/conformance/utilities.json#money-eur-credit",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-debit",
   "testdata/conformance/utilities.json#money-eur-debit",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-five-decimals-half-up",
   "testdata/conformance/utilities.json#money-eur-five-decimals-half-up",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-jpy-zero-subunits",
   "testdata/conformance/utilities.json#money-jpy-zero-subunits",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-kwd-three-subunits",
   "testdata/conformance/utilities.json#money-kwd-three-subunits",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-clf-four-subunits",
   "testdata/conformance/utilities.json#money-clf-four-subunits",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-leading-dot",
+  "testdata/conformance/utilities.json#money-eur-leading-dot",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-leading-dot-debit",
+  "testdata/conformance/utilities.json#money-eur-leading-dot-debit",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-negative-leading-dot-debit",
+  "testdata/conformance/utilities.json#money-eur-negative-leading-dot-debit",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-trailing-dot",
+  "testdata/conformance/utilities.json#money-eur-trailing-dot",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-padded",
+  "testdata/conformance/utilities.json#money-eur-padded",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-nine-fraction-digits",
+  "testdata/conformance/utilities.json#money-eur-nine-fraction-digits",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-lowercase-currency",
+  "testdata/conformance/utilities.json#money-eur-lowercase-currency",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-xad-credit",
+  "testdata/conformance/utilities.json#money-xad-credit",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-plus-sign-error",
+  "testdata/conformance/utilities.json#money-plus-sign-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-currency-php-does-not-know-error",
+  "testdata/conformance/utilities.json#money-currency-php-does-not-know-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/money-unknown-currency",
   "testdata/conformance/utilities.json#money-unknown-currency",
 ]
 
 [[ability]]
 id = "date.decoder"
 upstream = "Decoder\\Date ISO 8601 date/datetime decoding and Date::fromFormat()"
-status = "covered"
+status = "diverged"
 core = true
-tests = [
-  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-iso-date",
-  "testdata/conformance/utilities.json#date-iso-date",
-  "testdata/conformance/utilities.json#date-iso-datetime-utc",
-  "testdata/conformance/utilities.json#date-iso-datetime-offset",
-  "testdata/conformance/utilities.json#date-iso-datetime-fractional",
-  "testdata/conformance/utilities.json#date-from-format",
-  "testdata/conformance/utilities.json#date-empty-error",
-  "testdata/conformance/utilities.json#date-invalid-error",
-]
+reason = "The port reads ISO 8601 dates and date-times in fixed widths only. PHP's DateTimeImmutable accepts many more forms (2026-1-5, 2026/06/15, tomorrow) and moves an impossible date such as 2026-02-30 to a later day; the port refuses both, and an offset past ±23:59. A time without an offset is UTC where PHP uses the application's default timezone. WithDateLayout fills the fields a layout leaves out from 1970-01-01T00:00:00Z, as PHP does with ! in the format, where PHP without ! fills them from the current time. With validation on, the XSD refuses everything but ISO dates and date-times in PHP too."
 
 # --- Entries and Transaction Details ---
+tests = [
+  "php_parity_test.go::TestParseDateReadsTheFormsPHPReads",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-hour-24-midnight",
+  "testdata/conformance/camt053.json#camt053-v02-hour-24-midnight",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-hour-24-with-minutes",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-hour-24-with-minutes",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-second-60",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-second-60",
+  "fuzz_test.go::FuzzParseBytes",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-iso-date",
+  "testdata/conformance/utilities.json#date-iso-date",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-iso-date-with-offset",
+  "testdata/conformance/utilities.json#date-iso-date-with-offset",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-iso-datetime-utc",
+  "testdata/conformance/utilities.json#date-iso-datetime-utc",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-iso-datetime-offset",
+  "testdata/conformance/utilities.json#date-iso-datetime-offset",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-iso-datetime-fractional",
+  "testdata/conformance/utilities.json#date-iso-datetime-fractional",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-lowercase-t-and-z",
+  "testdata/conformance/utilities.json#date-lowercase-t-and-z",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-space-separator",
+  "testdata/conformance/utilities.json#date-space-separator",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-offset-without-colon",
+  "testdata/conformance/utilities.json#date-offset-without-colon",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-padded",
+  "testdata/conformance/utilities.json#date-padded",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-padded-no-break-space",
+  "testdata/conformance/utilities.json#date-padded-no-break-space",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-leap-second",
+  "testdata/conformance/utilities.json#date-leap-second",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-leap-second-at-noon",
+  "testdata/conformance/utilities.json#date-leap-second-at-noon",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-24",
+  "testdata/conformance/utilities.json#date-hour-24",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-from-format",
+  "testdata/conformance/utilities.json#date-from-format",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-empty-error",
+  "testdata/conformance/utilities.json#date-empty-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-invalid-error",
+  "testdata/conformance/utilities.json#date-invalid-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-25-error",
+  "testdata/conformance/utilities.json#date-hour-25-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-minute-61-error",
+  "testdata/conformance/utilities.json#date-minute-61-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-second-61-error",
+  "testdata/conformance/utilities.json#date-second-61-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-24-minute-30",
+  "testdata/conformance/utilities.json#date-hour-24-minute-30",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-24-second-60",
+  "testdata/conformance/utilities.json#date-hour-24-second-60",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-24-minute-59-second-60",
+  "testdata/conformance/utilities.json#date-hour-24-minute-59-second-60",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-second-60-before-midnight",
+  "testdata/conformance/utilities.json#date-second-60-before-midnight",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-25-second-60-error",
+  "testdata/conformance/utilities.json#date-hour-25-second-60-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-47-second-60-error",
+  "testdata/conformance/utilities.json#date-hour-47-second-60-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-minute-75-second-60-error",
+  "testdata/conformance/utilities.json#date-minute-75-second-60-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-minute-60-error",
+  "testdata/conformance/utilities.json#date-minute-60-error",
+  "conformance_test.go::TestPHPConformanceFixtures/utilities/date-hour-24-minute-99-second-99-error",
+  "testdata/conformance/utilities.json#date-hour-24-minute-99-second-99-error",
+]
 
 [[ability]]
 id = "entry.core_fields"
@@ -370,9 +578,15 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-entry-and-tx-details",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-basic",
   "testdata/conformance/camt053.json#camt053-v02-full-entry-and-tx-details",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-basic",
   "testdata/conformance/camt053.json#camt053-v08-basic",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-entry-without-status-and-code",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-entry-without-status-and-code",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-entry-status-keeps-spaces",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-entry-status-keeps-spaces",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-batch-payment-id-trimmed",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-batch-payment-id-trimmed",
 ]
 
 [[ability]]
@@ -402,10 +616,10 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-entry-and-tx-details",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v03-basic",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-basic",
   "testdata/conformance/camt053.json#camt053-v02-full-entry-and-tx-details",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v03-basic",
   "testdata/conformance/camt053.json#camt053-v03-basic",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-basic",
   "testdata/conformance/camt053.json#camt053-v08-basic",
 ]
 
@@ -416,11 +630,13 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-entry-and-tx-details",
-  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v08-basic",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-basic",
   "testdata/conformance/camt053.json#camt053-v02-full-entry-and-tx-details",
+  "conformance_test.go::TestPHPConformanceFixtures/camt052/camt052-v08-basic",
   "testdata/conformance/camt052.json#camt052-v08-basic",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v08-basic",
   "testdata/conformance/camt053.json#camt053-v08-basic",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-lenient-party-name-keeps-spaces",
+  "testdata/conformance/camt053.json#camt053-v02-lenient-party-name-keeps-spaces",
 ]
 
 [[ability]]
@@ -430,10 +646,10 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-entry-and-tx-details",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v04-charges-and-tx-amount",
-  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v04-original-business-query",
   "testdata/conformance/camt053.json#camt053-v02-full-entry-and-tx-details",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v04-charges-and-tx-amount",
   "testdata/conformance/camt053.json#camt053-v04-charges-and-tx-amount",
+  "conformance_test.go::TestPHPConformanceFixtures/camt054/camt054-v04-original-business-query",
   "testdata/conformance/camt054.json#camt054-v04-original-business-query",
 ]
 
@@ -444,8 +660,8 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-entry-and-tx-details",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-remittance-structured-only",
   "testdata/conformance/camt053.json#camt053-v02-full-entry-and-tx-details",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-remittance-structured-only",
   "testdata/conformance/camt053.json#camt053-v02-remittance-structured-only",
 ]
 
@@ -456,7 +672,7 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v02-full-entry-and-tx-details",
-  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v04-charges-and-tx-amount",
   "testdata/conformance/camt053.json#camt053-v02-full-entry-and-tx-details",
+  "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-v04-charges-and-tx-amount",
   "testdata/conformance/camt053.json#camt053-v04-charges-and-tx-amount",
 ]

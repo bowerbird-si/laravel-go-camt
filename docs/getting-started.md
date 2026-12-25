@@ -5,7 +5,7 @@ Install `laravel-go-camt` in a Go 1.27 or newer project, parse your first ISO 20
 ## Prerequisites
 
 - Go 1.27 or newer
-- Laravel for Go `v0.3.0` (only when importing `laravelcamt`)
+- Laravel for Go `v0.5.0` (only when importing `laravelcamt`)
 
 ## Install
 
