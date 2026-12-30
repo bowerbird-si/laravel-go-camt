@@ -112,7 +112,7 @@ See the [guide](docs/index.md) for configuration options, cookbook recipes, and 
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-38 tests · 145 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+43 tests · 145 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
