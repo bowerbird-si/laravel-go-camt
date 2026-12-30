@@ -335,10 +335,10 @@ func TestParseCamt053V02FullFeatures(t *testing.T) {
 	if len(stmt.Balances) != 9 {
 		t.Fatalf("Balances len = %d, want 9", len(stmt.Balances))
 	}
-	if stmt.Balances[0].Type != BalanceOpening || stmt.Balances[0].Amount.Amount() != 10000 {
+	if stmt.Balances[0].Type != BalanceOpening || stmt.Balances[0].Amount.Amount().Int64() != 10000 {
 		t.Errorf("Opening balance mismatch")
 	}
-	if stmt.Balances[8].Type != BalanceExpectedCredit || stmt.Balances[8].Amount.Amount() != 5000 {
+	if stmt.Balances[8].Type != BalanceExpectedCredit || stmt.Balances[8].Amount.Amount().Int64() != 5000 {
 		t.Errorf("Expected credit balance mismatch")
 	}
 
@@ -350,8 +350,8 @@ func TestParseCamt053V02FullFeatures(t *testing.T) {
 	iterCount := 0
 	for e := range msg.Entries() {
 		iterCount++
-		if e.Amount.Amount() != -2750 || e.Amount.Currency() != "EUR" {
-			t.Errorf("entry amount mismatch: %d %s", e.Amount.Amount(), e.Amount.Currency())
+		if e.Amount.Amount().Int64() != -2750 || e.Amount.Currency() != "EUR" {
+			t.Errorf("entry amount mismatch: %d %s", e.Amount.Amount().Int64(), e.Amount.Currency())
 		}
 		if !e.ReversalIndicator {
 			t.Errorf("ReversalIndicator = false, want true")
@@ -362,10 +362,10 @@ func TestParseCamt053V02FullFeatures(t *testing.T) {
 		if e.Status == nil || *e.Status != "BOOK" {
 			t.Errorf("Status mismatch")
 		}
-		if e.Charges == nil || e.Charges.TotalChargesAndTaxAmount == nil || e.Charges.TotalChargesAndTaxAmount.Amount() != 125 {
+		if e.Charges == nil || e.Charges.TotalChargesAndTaxAmount == nil || e.Charges.TotalChargesAndTaxAmount.Amount().Int64() != 125 {
 			t.Errorf("Charges total mismatch")
 		}
-		if e.Charges.FirstRecord() == nil || e.Charges.FirstRecord().Amount.Amount() != -125 {
+		if e.Charges.FirstRecord() == nil || e.Charges.FirstRecord().Amount.Amount().Int64() != -125 {
 			t.Errorf("Charges record mismatch")
 		}
 		det := e.FirstTransactionDetail()
@@ -407,10 +407,10 @@ func TestParseCamt053V02FullFeatures(t *testing.T) {
 		if det.ReturnInformation == nil || det.ReturnInformation.Code != "AC01" {
 			t.Errorf("ReturnInformation mismatch")
 		}
-		if det.Amount == nil || det.Amount.Amount() != -2750 {
+		if det.Amount == nil || det.Amount.Amount().Int64() != -2750 {
 			t.Errorf("Detail Amount mismatch")
 		}
-		if det.AmountDetails == nil || det.AmountDetails.Amount() != -2750 {
+		if det.AmountDetails == nil || det.AmountDetails.Amount().Int64() != -2750 {
 			t.Errorf("Detail AmountDetails mismatch")
 		}
 	}

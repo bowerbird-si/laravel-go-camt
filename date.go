@@ -13,7 +13,7 @@ import (
 // around a value are ignored. A time without an offset is UTC.
 //
 // An impossible date or time (2026-02-30, month 13, 25:00) is ErrInvalidDate.
-// The two forms XML Schema allows beyond the ranges, the leap second `:60` and
+// The two forms the PHP parser accepts beyond the ranges, the leap second `:60` and
 // `24:00:00`, are placed on the moment they name, as PHP places them.
 func ParseDate(raw string) (time.Time, error) {
 	return parseCAMTDate(raw, "", "Date")
@@ -188,4 +188,42 @@ func daysInMonth(year, month int) int {
 		return 28
 	}
 	return 0
+}
+
+// In the ISO subset the decoder accepts, check the lexical form before
+// normalizing offsets, hour 24 and leap seconds. Custom layouts stay explicit.
+func (r *Reader) readDate(raw, element string, datetime bool) (time.Time, error) {
+	if raw != "" && r.strictValidation && r.dateLayout == "" && !schemaDate(raw, datetime) {
+		return time.Time{}, newParseError(ErrInvalidDate, element, "format")
+	}
+	return parseCAMTDate(raw, r.dateLayout, element)
+}
+
+func schemaDate(raw string, datetime bool) bool {
+	s := strings.Trim(raw, " \t\r\n")
+	if len(s) < 10 {
+		return false
+	}
+	tail := s[10:]
+	if datetime {
+		if len(tail) < 9 || tail[0] != 'T' || tail[7:9] == "60" {
+			return false
+		}
+		clock := tail[:9]
+		tail = tail[9:]
+		midnight := strings.HasPrefix(clock, "T24")
+		if midnight && clock != "T24:00:00" {
+			return false
+		}
+		if strings.HasPrefix(tail, ".") {
+			tail = tail[1:]
+			for len(tail) > 0 && isDigit(tail[0]) {
+				if midnight && tail[0] != '0' {
+					return false
+				}
+				tail = tail[1:]
+			}
+		}
+	}
+	return tail == "" || tail == "Z" || (len(tail) == 6 && (tail[0] == '+' || tail[0] == '-') && tail[3] == ':' && tail[1:] <= "14:00")
 }

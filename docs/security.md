@@ -16,7 +16,7 @@ For the full engineering threat analysis, see the [Threat model](../design/threa
 - The XML decoder runs in strict XML 1.0 mode with an empty custom entity map: only the five predefined XML entities and numeric character references are decoded.
 - A character XML 1.0 keeps out of a document, given raw or through a reference such as `&#1;`, is refused in element text, in CDATA sections, in attribute values, in comments and in processing instructions.
 - A document is read from its root element to its end: content before the root other than whitespace, a comment or a processing instruction, and content after it, is refused. The XML declaration comes first and once, `xml` in another spelling is no target, a processing instruction has whitespace after its target, an attribute is named once per element, and a comment holds no `--`, as libxml2 enforces for PHP.
-- A document that declares XML 1.1 is read with the XML 1.0 rules; the two differ only in 1.1's extra line ends.
+- Like PHP with libxml2 2.9.14, the reader accepts an XML 1.1 declaration under XML 1.0 rules. NEL (U+0085) and LS (U+2028) remain ordinary characters. Libxml2 also emits a version warning.
 - Zero external schema fetches, zero network calls, and zero C/libxml2 bindings exist in the package.
 
 ### Bounded resource limits
@@ -39,7 +39,7 @@ Streams passed to `ReadReader` or `Importer.ParseUpload` are wrapped with `io.Li
 
 ### Financial integrity
 
-- Monetary amounts are parsed with exact base-10 integer arithmetic into `int64` ISO 4217 minor units (`Money`). No floating-point math is used.
+- Monetary amounts are parsed with exact base-10 integer arithmetic into signed 128-bit ISO 4217 minor units (`Money`). No floating-point math is used.
 - Overflow, unknown currencies, and malformed decimal strings return `ErrInvalidAmount`. The currency table is the 179-code list of `moneyphp/money` v4.10.0.
 - Dates are ISO 8601 only, and an impossible date such as `2026-02-30` is `ErrInvalidDate` where PHP moves it to a later day.
 - IBANs are checked against the 89 countries of the ISO 13616 registry (length and BBAN structure) and the ISO 7064 mod-97-10 checksum (`ErrInvalidIBAN`).
@@ -57,7 +57,7 @@ Streams passed to `ReadReader` or `Importer.ParseUpload` are wrapped with `io.Li
 - **Avoid reflection-based debug dumpers on parsed models:** Redaction covers `fmt` formatting and `encoding/json`; reflection-based dumpers that walk exported struct fields directly can still expose financial values.
 - **Keep synthetic data in tests:** Never commit real customer bank statements, valid customer IBANs, or live account exports to repositories.
 - **Keep validation on by default:** Call `WithoutXSDValidation()` only for a feed whose deviations you have inspected.
-- **Convert other encodings first:** The reader takes UTF-8 only and does not look at the encoding the declaration names. PHP's libxml2 honours an `encoding="ISO-8859-1"` declaration; here such a file fails with `ErrInvalidEncoding` when its bytes are not UTF-8, so convert it before parsing.
+- The reader accepts UTF-8 by default and declared US-ASCII or ISO-8859-1. The input and the converted UTF-8 document must each fit the byte limit. Pass the original bytes. If you transcode first, update or remove the encoding declaration. Unsupported encodings and malformed XML display `malformed CAMT XML`.
 
 ## Fuzzing
 

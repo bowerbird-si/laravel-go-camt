@@ -2,7 +2,7 @@ package camt
 
 import (
 	"fmt"
-	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -24,7 +24,7 @@ const (
 // prevent accidental disclosure of financial figures in logs. Use Amount,
 // AmountString, DecimalString, and Currency for explicit access.
 type Money struct {
-	amount   int64
+	amount   string
 	currency string
 	subunits uint8
 }
@@ -38,7 +38,7 @@ func NewMoney(minorUnits int64, currency string) (Money, error) {
 		return Money{}, newParseError(ErrInvalidAmount, "Amt", "Ccy")
 	}
 	return Money{
-		amount:   minorUnits,
+		amount:   strconv.FormatInt(minorUnits, 10),
 		currency: currency,
 		subunits: uint8(subunits),
 	}, nil
@@ -58,9 +58,14 @@ func NewMoney(minorUnits int64, currency string) (Money, error) {
 //
 // Fractional digits beyond the currency's ISO 4217 subunit precision are
 // rounded half away from zero in exact base-10 arithmetic. Unknown currencies,
-// other strings, and int64 overflows return ErrInvalidAmount; the amount is
+// other strings, and signed 128-bit overflows return ErrInvalidAmount; the amount is
 // checked before the currency, as in PHP.
 func ParseMoney(decimal string, currency string, indicator CreditDebitIndicator) (Money, error) {
+	return defaultReader.ParseMoney(decimal, currency, indicator)
+}
+
+// ParseMoney uses this reader's additional currencies, as in r.ParseMoney("1", "ZZZ", Credit).
+func (r *Reader) ParseMoney(decimal, currency string, indicator CreditDebitIndicator) (Money, error) {
 	s := phpTrim(decimal)
 	if s == "" {
 		return Money{}, newParseError(ErrInvalidAmount, "Amt", "value")
@@ -82,6 +87,9 @@ func ParseMoney(decimal string, currency string, indicator CreditDebitIndicator)
 	currency = asciiUpper(currency)
 	subunits, ok := CurrencySubunits(currency)
 	if !ok {
+		subunits, ok = r.currencies[currency]
+	}
+	if !ok {
 		return Money{}, newParseError(ErrInvalidAmount, "Amt", "Ccy")
 	}
 
@@ -95,70 +103,28 @@ func ParseMoney(decimal string, currency string, indicator CreditDebitIndicator)
 		fracPart = fracPart[:subunits]
 	}
 
-	// Accumulate magnitude in uint64 to safely allow math.MinInt64 when negated.
-	var mag uint64
-	const maxPos = uint64(math.MaxInt64)
-	const maxNeg = uint64(math.MaxInt64) + 1
-
-	addDigit := func(d byte) bool {
-		digit := uint64(d - '0')
-		if mag > (maxNeg-digit)/10 {
-			return false
-		}
-		mag = mag*10 + digit
-		return true
+	// Bound the significant digits before doing any multiprecision arithmetic.
+	intPart = strings.TrimLeft(intPart, "0")
+	if len(intPart) > 39-subunits {
+		return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
 	}
-
-	for i := 0; i < len(intPart); i++ {
-		if !addDigit(intPart[i]) {
-			return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
-		}
-	}
-	for i := 0; i < subunits; i++ {
-		d := byte('0')
-		if i < len(fracPart) {
-			d = fracPart[i]
-		}
-		if !addDigit(d) {
-			return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
-		}
+	digits := intPart + fracPart + strings.Repeat("0", subunits-len(fracPart))
+	var amount big.Int
+	if digits != "" {
+		amount.SetString(digits, 10)
 	}
 	if roundUp {
-		if mag >= maxNeg {
-			return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
-		}
-		mag++
+		amount.Add(&amount, big.NewInt(1))
 	}
-
-	if indicator == Debit {
-		neg = !neg
+	if neg != (indicator == Debit) {
+		amount.Neg(&amount)
 	}
-	if mag == 0 {
-		return Money{amount: 0, currency: currency, subunits: uint8(subunits)}, nil
+	// A signed 128-bit integer fits when sign extension leaves only zero or minus one.
+	var high big.Int
+	if high.Rsh(&amount, 127).Sign() != 0 && high.Cmp(big.NewInt(-1)) != 0 {
+		return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
 	}
-
-	var signed int64
-	if neg {
-		if mag > maxNeg {
-			return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
-		}
-		if mag == maxNeg {
-			signed = math.MinInt64
-		} else {
-			signed = -int64(mag)
-		}
-	} else {
-		if mag > maxPos {
-			return Money{}, newParseError(ErrInvalidAmount, "Amt", "overflow")
-		}
-		signed = int64(mag)
-	}
-
-	return Money{
-		amount:   signed,
-		currency: currency,
-		subunits: uint8(subunits),
-	}, nil
+	return Money{amount: amount.String(), currency: currency, subunits: uint8(subunits)}, nil
 }
 
 // asciiUpper upper-cases ASCII letters and leaves every other byte alone, as
@@ -184,31 +150,26 @@ func asciiUpper(s string) string {
 }
 
 // Amount returns the signed amount in minor units (for example -2750 for -27.50 CHF).
-func (m Money) Amount() int64 { return m.amount }
+// The caller owns the returned integer. Check IsInt64 before narrowing it.
+func (m Money) Amount() *big.Int { v, _ := new(big.Int).SetString(m.AmountString(), 10); return v }
 
 // AmountString returns the signed integer minor-unit amount as a base-10 string,
 // matching PHP Money\Money::getAmount().
-func (m Money) AmountString() string { return strconv.FormatInt(m.amount, 10) }
+func (m Money) AmountString() string {
+	if m.amount == "" {
+		return "0"
+	}
+	return m.amount
+}
 
 // DecimalString formats the exact decimal amount using the currency's ISO 4217
 // subunit width (for example "-27.50" for CHF or "-27" for JPY).
 func (m Money) DecimalString() string {
 	sub := int(m.subunits)
 	if sub == 0 {
-		return strconv.FormatInt(m.amount, 10)
+		return m.AmountString()
 	}
-	neg := m.amount < 0
-	var mag uint64
-	if neg {
-		if m.amount == math.MinInt64 {
-			mag = uint64(math.MaxInt64) + 1
-		} else {
-			mag = uint64(-m.amount)
-		}
-	} else {
-		mag = uint64(m.amount)
-	}
-	digits := strconv.FormatUint(mag, 10)
+	digits, neg := strings.CutPrefix(m.AmountString(), "-")
 	if len(digits) <= sub {
 		digits = strings.Repeat("0", sub-len(digits)+1) + digits
 	}
@@ -231,13 +192,13 @@ func (m Money) Currency() string { return m.currency }
 func (m Money) Subunits() int { return int(m.subunits) }
 
 // IsZero reports whether the amount is zero.
-func (m Money) IsZero() bool { return m.amount == 0 }
+func (m Money) IsZero() bool { return m.AmountString() == "0" }
 
 // IsNegative reports whether the amount is strictly less than zero.
-func (m Money) IsNegative() bool { return m.amount < 0 }
+func (m Money) IsNegative() bool { return strings.HasPrefix(m.amount, "-") }
 
 // IsPositive reports whether the amount is strictly greater than zero.
-func (m Money) IsPositive() bool { return m.amount > 0 }
+func (m Money) IsPositive() bool { return !m.IsZero() && !m.IsNegative() }
 
 // Equals reports whether two Money values have the same currency and exact amount.
 func (m Money) Equals(other Money) bool {

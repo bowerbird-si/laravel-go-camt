@@ -36,18 +36,18 @@ var (
 	ErrIO = errors.New("could not read CAMT input")
 	// ErrEmptyDocument indicates the input contains no XML root element.
 	// Mirrors PHP Genkgo\Camt\Exception\ReaderException ("Empty document").
-	ErrEmptyDocument = errors.New("empty CAMT XML document")
+	ErrEmptyDocument = errors.New("empty CAMT document")
 	// ErrInputTooLarge indicates the input exceeded Limits.MaxBytes.
 	ErrInputTooLarge = errors.New("CAMT input exceeds byte limit")
 	// ErrLimitExceeded indicates the input exceeded a structural parser limit
 	// (nesting depth, element count, record count, entry count, detail count, or
 	// text size).
 	ErrLimitExceeded = errors.New("CAMT input exceeds structural limit")
-	// ErrInvalidEncoding indicates the input contains invalid UTF-8 bytes.
-	ErrInvalidEncoding = errors.New("invalid UTF-8 encoding in CAMT input")
+	// ErrInvalidEncoding indicates the input contains an unsupported encoding or invalid bytes.
+	ErrInvalidEncoding = errors.New("malformed CAMT XML")
 	// ErrUnsafeXML indicates the XML contains a disallowed directive such as
 	// DOCTYPE or ENTITY.
-	ErrUnsafeXML = errors.New("disallowed XML directive in CAMT input")
+	ErrUnsafeXML = errors.New("malformed CAMT XML")
 	// ErrInvalidXML indicates malformed XML syntax.
 	ErrInvalidXML = errors.New("malformed CAMT XML")
 	// ErrUnsupportedFormat indicates the Document XML namespace does not match
@@ -60,7 +60,7 @@ var (
 	// date or datetime value.
 	ErrInvalidDate = errors.New("invalid CAMT date")
 	// ErrInvalidAmount indicates a malformed decimal amount, an unknown ISO 4217
-	// currency code, or an amount beyond int64 minor units. Fractional digits
+	// currency code, or an amount beyond signed 128-bit minor units. Fractional digits
 	// beyond the subunit precision are rounded, not refused.
 	ErrInvalidAmount = errors.New("invalid CAMT monetary amount")
 	// ErrInvalidIBAN indicates an invalid IBAN format, unknown country code,
@@ -118,6 +118,9 @@ func (e *ParseError) EntryIndex() int { return e.entryIndex }
 
 // Error formats a privacy-safe diagnostic message omitting all raw input values.
 func (e *ParseError) Error() string {
+	if e.cause == ErrInvalidXML || e.cause == ErrUnsafeXML || e.cause == ErrInvalidEncoding {
+		return e.cause.Error()
+	}
 	msg := e.cause.Error()
 	if e.element != "" && e.field != "" {
 		msg = fmt.Sprintf("%s (%s.%s)", msg, echo(e.element), echo(e.field))

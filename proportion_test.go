@@ -116,8 +116,8 @@ func TestWorkGrowsWithTheDocument(t *testing.T) {
 		// Structural validation refuses an element it does not know, so this runs without it.
 		growsInProportion(t, "extras", NewReader(WithoutXSDValidation()), extrasDocument(2_000), extrasDocument(8_000), func(msg *Message) {
 			entry := msg.Records[0].Entries[0]
-			if len(msg.Records[0].Entries) != 1 || entry.Amount.Amount() != 100 {
-				t.Fatalf("entries = %d, amount = %d", len(msg.Records[0].Entries), entry.Amount.Amount())
+			if len(msg.Records[0].Entries) != 1 || entry.Amount.Amount().Int64() != 100 {
+				t.Fatalf("entries = %d, amount = %d", len(msg.Records[0].Entries), entry.Amount.Amount().Int64())
 			}
 		})
 	})

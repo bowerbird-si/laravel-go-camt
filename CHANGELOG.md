@@ -6,6 +6,24 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+Requires `go.laravel.com` v0.7.0.
+
+### Added
+
+- Register extra currencies and IBAN countries per reader.
+- Read a leading plus on XML amounts and allow a missing record creation time in .001.08.
+
+### Changed
+
+- **Breaking:** the reader honors declared ISO-8859-1 and US-ASCII and refuses unsupported encodings. XML syntax failures display `malformed CAMT XML`.
+- **Breaking:** strict mode checks group header order, counts and text lengths, copy codes and ISO date syntax on creation times, periods, balances and entries.
+- **Breaking:** `Money.Amount()` returns a fresh `*big.Int`. Amounts now fit the same signed 128-bit range as the Rust reader.
+
+### Migration from 0.2
+
+Replace `total += m.Amount()` with `total.Add(total, m.Amount())` using `total := new(big.Int)` from `math/big`.
+Use `errors.Is(err, camt.ErrInvalidXML)` for syntax failures and `camt.WithoutXSDValidation()` for nonstandard feeds.
+
 ## [0.2.0] - 2026-12-28
 
 Requires `go.laravel.com` v0.7.0 (was v0.5.0).

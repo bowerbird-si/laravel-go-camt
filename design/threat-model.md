@@ -47,7 +47,7 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
 
 - **Threat:** Non-UTF-8 byte sequences, invalid XML control characters, or embedded NUL bytes cause silent data corruption or downstream injection.
 - **Mitigation:**
-  - Validate UTF-8 encoding (`utf8.Valid`) on input bytes and strings before or during decoding (allowing a UTF-8 BOM at offset 0); reject invalid UTF-8 with `ErrInvalidEncoding`.
+  - The reader accepts UTF-8 by default and declared US-ASCII or ISO-8859-1. The input and the converted UTF-8 document must each fit the byte limit.
   - Use `xml.Decoder` in strict XML 1.0 mode, rejecting disallowed control characters and malformed markup with `ErrInvalidXML`.
 
 ### 3.4 Floating-point rounding and integer overflow in money parsing
@@ -55,7 +55,7 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
 - **Threat:** Converting decimal amounts through `float64` loses precision on large values or produces scientific notation (e.g. `1e-5`), corrupting financial amounts or signs.
 - **Mitigation:**
   - Parse `<Amt Ccy="...">` strings purely as exact base-10 integers and fractional digits; zero `float64` operations exist in money parsing or representation.
-  - Read the amount with the syntax of PHP's `DecimalMoneyParser` (`^(-)?(\d+)?\.?(\d+)?$`, a digit in it), upper-case the currency code as `Money\Currency` does, look it up in the 179-code table of `moneyphp/money` v4.10.0, round excess fractional digits half away from zero in exact base-10 arithmetic (matching `moneyphp/money`), and check for signed `int64` overflow on every step. Nothing of the amount reaches an error message.
+  - Read the amount with the syntax of PHP's `DecimalMoneyParser` (`^(-)?(\d+)?\.?(\d+)?$`, a digit in it), upper-case the currency code as `Money\Currency` does, look it up in the 179-code table of `moneyphp/money` v4.10.0, round excess fractional digits half away from zero in exact base-10 arithmetic (matching `moneyphp/money`), and check for signed 128-bit overflow after rounding and sign handling. Nothing of the amount reaches an error message.
   - Apply `DBIT` negation directly to the exact integer amount, normalizing `-0` to `0`. PHP negates a debit through a float, which rounds amounts with more than 14 significant digits.
 
 ### 3.5 Invalid dates, datetimes, and IBANs
@@ -82,3 +82,7 @@ All parser entry points (`ReadBytes`, `ReadString`, `ReadReader`, `ReadFile`, an
 ### 3.8 Fuzzing
 
 - **Requirement:** Provide Go native fuzz targets (`FuzzParseBytes`, `FuzzParseIBAN`, `FuzzParseMoney`, `FuzzParseDate`) with a committed seed corpus covering all three CAMT families (`camt.052`, `camt.053`, `camt.054`), malformed XML, DTD/XXE payloads, deep nesting, boundary amounts, IBAN strings, and ISO 8601 date texts, asserting no panics and bounded execution.
+
+## Reader configuration
+
+The reader accepts UTF-8 by default and declared US-ASCII or ISO-8859-1. The input and the converted UTF-8 document must each fit the byte limit. Additional currencies and BBAN patterns belong to one reader. They cannot replace built-in codes. Account checks still include the checksum.

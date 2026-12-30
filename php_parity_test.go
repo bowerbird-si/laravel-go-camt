@@ -83,7 +83,7 @@ func TestParseDateReadsTheFormsPHPReads(t *testing.T) {
 		{"2026-06-15T10:30:45.123456789Z", time.Date(2026, 6, 15, 10, 30, 45, 123_456_789, utc)},
 		{"0000-01-01", time.Date(0, 1, 1, 0, 0, 0, 0, utc)},
 		{"9999-12-31", time.Date(9999, 12, 31, 0, 0, 0, 0, utc)},
-		// XML Schema allows the leap second and the hour 24; PHP places them on the moment they name.
+		// PHP reads the leap second and the hour 24; PHP places them on the moment they name.
 		{"2026-06-30T23:59:60Z", time.Date(2026, 7, 1, 0, 0, 0, 0, utc)},
 		{"2026-06-15T12:34:60+01:00", time.Date(2026, 6, 15, 12, 35, 0, 0, time.FixedZone("", 3600))},
 		{"2026-12-31T24:00:00+01:00", time.Date(2027, 1, 1, 0, 0, 0, 0, time.FixedZone("", 3600))},
@@ -157,8 +157,7 @@ func TestParseDateReadsTheFormsPHPReads(t *testing.T) {
 
 // TestHour24AndSecond60ArePlacedInDocuments pins, in a document, that an hour 24 or a second 60
 // is placed on the moment it names, as PHP places it. With validation off PHP reads these too;
-// with it on its XSD validation refuses all but 24:00:00, where the port's validation reads every
-// date its decoder reads.
+// with it on the schema allows only midnight (24:00:00) among these cases.
 func TestHour24AndSecond60ArePlacedInDocuments(t *testing.T) {
 	utc := time.FixedZone("", 0)
 	for date, want := range map[string]time.Time{
@@ -363,14 +362,14 @@ func TestStrictModeFollowsTheXSD(t *testing.T) {
 				body = parityBalance + body
 			}
 			doc := withoutRecordDate(parityDocument(t, msgID, body))
-			if notification && version == "08" {
+			if version == "08" {
 				if rec := mustParse(t, strict, doc).Records[0]; rec.CreatedOn != nil {
 					t.Errorf("%s: CreatedOn = %v, want nil", msgID, rec.CreatedOn)
 				}
 			} else {
 				mustRefuse(t, strict, doc)
 			}
-			if notification {
+			if notification || version == "08" {
 				if rec := mustParse(t, lenient, doc).Records[0]; rec.CreatedOn != nil {
 					t.Errorf("%s lenient: CreatedOn = %v, want nil", msgID, rec.CreatedOn)
 				}

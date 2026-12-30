@@ -62,8 +62,8 @@ func TestParseMoney(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseMoney(%q, %q, %q) unexpected error: %v", tc.decimal, tc.currency, tc.indicator, err)
 			}
-			if got.Amount() != tc.wantMinor {
-				t.Errorf("Amount() = %d, want %d", got.Amount(), tc.wantMinor)
+			if got.Amount().Int64() != tc.wantMinor {
+				t.Errorf("Amount() = %d, want %d", got.Amount().Int64(), tc.wantMinor)
 			}
 			if got.DecimalString() != tc.wantDecimal {
 				t.Errorf("DecimalString() = %q, want %q", got.DecimalString(), tc.wantDecimal)
@@ -97,8 +97,8 @@ func TestParseMoneyErrors(t *testing.T) {
 		{"thousand_separator", "1 000", "EUR", Credit},
 		{"decimal_comma", "1,00", "EUR", Credit},
 		{"unicode_space", "\u205f1.00", "EUR", Credit}, // not one of PHP's trim characters
-		{"overflow_positive", "99999999999999999999.99", "EUR", Credit},
-		{"overflow_negative", "99999999999999999999.99", "EUR", Debit},
+		{"overflow_positive", "9999999999999999999999999999999999999999.99", "EUR", Credit},
+		{"overflow_negative", "9999999999999999999999999999999999999999.99", "EUR", Debit},
 	}
 
 	for _, tc := range cases {
@@ -111,7 +111,7 @@ func TestParseMoneyErrors(t *testing.T) {
 	}
 
 	// The message names the field, never the amount.
-	for _, decimal := range []string{"NaN", "10.ab", "1e5", "1,00", "99999999999999999999.99", "+10.25", ".05", "abc"} {
+	for _, decimal := range []string{"NaN", "10.ab", "1e5", "1,00", "9999999999999999999999999999999999999999.99", "+10.25", ".05", "abc"} {
 		_, err := ParseMoney(decimal, "ZZZ", Credit)
 		if err == nil || strings.Contains(err.Error(), decimal) {
 			t.Errorf("ParseMoney(%q) error = %v: it repeats the amount or is nil", decimal, err)

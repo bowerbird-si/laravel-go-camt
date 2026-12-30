@@ -6,8 +6,10 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Limits bounds resource consumption for a single parse call.
@@ -84,6 +86,8 @@ type readerConfig struct {
 	strictValidation bool
 	limits           Limits
 	dateLayout       string
+	currencies       map[string]int
+	countries        map[string]ibanCountry
 }
 
 // WithFormats restricts the Reader to the given CAMT message formats.
@@ -134,6 +138,8 @@ type Reader struct {
 	strictValidation bool
 	limits           Limits
 	dateLayout       string
+	currencies       map[string]int
+	countries        map[string]ibanCountry
 }
 
 // NewReader creates a Reader configured with the supplied options.
@@ -143,6 +149,8 @@ type Reader struct {
 func NewReader(opts ...Option) *Reader {
 	cfg := readerConfig{
 		strictValidation: true,
+		currencies:       make(map[string]int),
+		countries:        make(map[string]ibanCountry),
 		limits:           DefaultLimits(),
 	}
 	for _, opt := range opts {
@@ -156,6 +164,8 @@ func NewReader(opts ...Option) *Reader {
 	}
 	return &Reader{
 		formats:          formats,
+		currencies:       cfg.currencies,
+		countries:        cfg.countries,
 		strictValidation: cfg.strictValidation,
 		limits:           cfg.limits.withDefaults(),
 		dateLayout:       cfg.dateLayout,
@@ -177,12 +187,12 @@ func (r *Reader) StrictValidation() bool { return r.strictValidation }
 // Limits returns the resource limits this Reader enforces, with every field filled in.
 func (r *Reader) Limits() Limits { return r.limits }
 
-// ReadBytes parses a CAMT XML message from an in-memory UTF-8 byte slice.
+// ReadBytes parses a CAMT XML message from bytes in the declared encoding (UTF-8 by default).
 func (r *Reader) ReadBytes(data []byte) (*Message, error) {
 	return r.decodeBytes(data)
 }
 
-// ReadString parses a CAMT XML message from a UTF-8 string.
+// ReadString parses a CAMT XML message from a string in the declared encoding.
 // Mirrors PHP Genkgo\Camt\Reader::readString().
 func (r *Reader) ReadString(xmlText string) (*Message, error) {
 	return r.decodeBytes([]byte(xmlText))
@@ -429,11 +439,19 @@ func (r *Reader) decodeBytes(data []byte) (*Message, error) {
 
 func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, error) {
 	if r.strictValidation {
+		remaining := []string{"MsgId", "CreDtTm", "MsgRcpt", "MsgPgntn", "OrgnlBizQry", "AddtlInf"}
 		for _, child := range node.children {
-			switch child.name.Local {
-			case "MsgId", "CreDtTm", "MsgRcpt", "MsgPgntn", "OrgnlBizQry", "AddtlInf":
-			default:
-				return GroupHeader{}, newParseError(ErrInvalidMessage, "GrpHdr", child.name.Local)
+			name := child.name.Local
+			pos := slices.Index(remaining, name)
+			if pos < 0 || (name == "OrgnlBizQry" && (format.version == "01" || format.version == "02")) {
+				return GroupHeader{}, newParseError(ErrInvalidMessage, "GrpHdr", name)
+			}
+			remaining = remaining[pos+1:]
+			if name == "MsgId" || name == "AddtlInf" {
+				n := utf8.RuneCountInString(child.textValue())
+				if n == 0 || n > 500 || (name == "MsgId" && n > 35) {
+					return GroupHeader{}, newParseError(ErrInvalidMessage, "GrpHdr", name)
+				}
 			}
 		}
 	}
@@ -444,7 +462,7 @@ func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, e
 	if r.strictValidation && (msgIDNode == nil || msgIDNode.textValue() == "") {
 		return GroupHeader{}, newParseError(ErrInvalidMessage, "GrpHdr", "MsgId")
 	}
-	creDtTm, err := parseCAMTDate(creDtTmNode.textValue(), r.dateLayout, "CreDtTm")
+	creDtTm, err := r.readDate(creDtTmNode.textValue(), "CreDtTm", true)
 	if err != nil {
 		return GroupHeader{}, err
 	}
@@ -459,13 +477,13 @@ func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, e
 		hdr.AdditionalInformation = &v
 	}
 
-	if format.hasOriginalBusinessQuery() {
+	if format.hasOriginalBusinessQuery() || r.strictValidation {
 		if obqNode := node.child("OrgnlBizQry"); obqNode != nil {
 			obq := &OriginalBusinessQuery{
 				MessageID: obqNode.child("MsgId").textValue(),
 			}
 			if cNode := obqNode.child("CreDtTm"); cNode != nil {
-				t, dtErr := parseCAMTDate(cNode.textValue(), r.dateLayout, "OrgnlBizQry.CreDtTm")
+				t, dtErr := r.readDate(cNode.textValue(), "OrgnlBizQry.CreDtTm", true)
 				if dtErr != nil {
 					return GroupHeader{}, dtErr
 				}
@@ -488,8 +506,12 @@ func (r *Reader) decodeGroupHeader(node *xmlNode, format Format) (GroupHeader, e
 					}
 				}
 			}
-			hdr.OriginalBusinessQuery = obq
+			if format.hasOriginalBusinessQuery() {
+				hdr.OriginalBusinessQuery = obq
+			}
 		}
+	}
+	if format.hasOriginalBusinessQuery() {
 		// Match PHP Camt054\Decoder\V04\Message: MsgRcpt is decoded when present
 		// on GrpHdr (note: in PHP V04/V08 MsgRcpt was nested inside OrgnlBizQry
 		// check; decoding MsgRcpt whenever present on GrpHdr matches camt054.v4.xml
@@ -539,7 +561,7 @@ func (r *Reader) validatePagination(node *xmlNode, element string) error {
 			return newParseError(ErrInvalidMessage, element, "PgNb")
 		}
 	}
-	switch node.child("LastPgInd").textValue() {
+	switch strings.Trim(node.child("LastPgInd").textValue(), " \t\n\r") {
 	case "true", "false", "1", "0":
 		return nil
 	}
@@ -611,7 +633,7 @@ func (r *Reader) decodeRecordStream(
 			if raw == "" && format.family == FamilyNotification && !r.strictValidation {
 				break
 			}
-			t, dtErr := parseCAMTDate(raw, r.dateLayout, "CreDtTm")
+			t, dtErr := r.readDate(raw, "CreDtTm", true)
 			if dtErr != nil {
 				return Record{}, newRecordParseError(ErrInvalidDate, format.recordTag, "CreDtTm", recIdx, -1)
 			}
@@ -628,7 +650,7 @@ func (r *Reader) decodeRecordStream(
 					return Record{}, idErr
 				}
 			}
-			acct, acctErr := decodeRecordAccount(node, format, recIdx)
+			acct, acctErr := r.decodeRecordAccount(node, format, recIdx)
 			if acctErr != nil {
 				return Record{}, acctErr
 			}
@@ -670,6 +692,9 @@ func (r *Reader) decodeRecordStream(
 				return Record{}, err
 			}
 			v := node.textValue()
+			if r.strictValidation && v != "COPY" && v != "CODU" && v != "DUPL" {
+				return Record{}, newRecordParseError(ErrInvalidMessage, format.recordTag, "CpyDplctInd", recIdx, -1)
+			}
 			rec.CopyDuplicateIndicator = &v
 
 		case "FrToDt":
@@ -685,11 +710,11 @@ func (r *Reader) decodeRecordStream(
 					}
 				}
 			}
-			fr, dtErr := parseCAMTDate(node.child("FrDtTm").textValue(), r.dateLayout, "FrDtTm")
+			fr, dtErr := r.readDate(node.child("FrDtTm").textValue(), "FrDtTm", true)
 			if dtErr != nil {
 				return Record{}, newRecordParseError(ErrInvalidDate, "FrToDt", "FrDtTm", recIdx, -1)
 			}
-			to, dtErr := parseCAMTDate(node.child("ToDtTm").textValue(), r.dateLayout, "ToDtTm")
+			to, dtErr := r.readDate(node.child("ToDtTm").textValue(), "ToDtTm", true)
 			if dtErr != nil {
 				return Record{}, newRecordParseError(ErrInvalidDate, "FrToDt", "ToDtTm", recIdx, -1)
 			}
@@ -764,10 +789,8 @@ func (r *Reader) decodeRecordStream(
 	if r.strictValidation && rec.ID == "" {
 		return Record{}, newRecordParseError(ErrInvalidMessage, format.recordTag, "Id", recIdx, -1)
 	}
-	// A report or a statement needs CreDtTm in every version, as PHP's camt.052 and camt.053
-	// decoders do. A notification may leave it out, unless the XSD requires it: every version
-	// but .001.08.
-	if !hasCreDtTm && (format.family != FamilyNotification || (r.strictValidation && format.version != "08")) {
+	// The .001.08 schemas make the record timestamp optional for all three families.
+	if !hasCreDtTm && format.version != "08" && (r.strictValidation || format.family != FamilyNotification) {
 		return Record{}, newRecordParseError(ErrInvalidDate, format.recordTag, "CreDtTm", recIdx, -1)
 	}
 	if !hasAccount {
@@ -818,10 +841,10 @@ func validateAccountId(idNode *xmlNode, format Format, recIdx int) error {
 	return nil
 }
 
-func decodeRecordAccount(acctNode *xmlNode, format Format, recIdx int) (Account, error) {
+func (r *Reader) decodeRecordAccount(acctNode *xmlNode, format Format, recIdx int) (Account, error) {
 	idNode := acctNode.child("Id")
 	if ibanNode := idNode.child("IBAN"); ibanNode != nil {
-		iban, err := ParseIBAN(ibanNode.textValue())
+		iban, err := r.ParseIBAN(ibanNode.textValue())
 		if err != nil {
 			return Account{}, newRecordParseError(ErrInvalidIBAN, "Acct", "IBAN", recIdx, -1)
 		}
@@ -872,7 +895,7 @@ func decodeRecordAccount(acctNode *xmlNode, format Format, recIdx int) (Account,
 	return Account{}, newRecordParseError(ErrInvalidMessage, "Acct", "Id", recIdx, -1)
 }
 
-func decodeRelatedPartyAccount(acctNode *xmlNode, format Format, recIdx, entryIdx int) (*Account, error) {
+func (r *Reader) decodeRelatedPartyAccount(acctNode *xmlNode, format Format, recIdx, entryIdx int) (*Account, error) {
 	if acctNode == nil {
 		return nil, nil
 	}
@@ -885,7 +908,7 @@ func decodeRelatedPartyAccount(acctNode *xmlNode, format Format, recIdx, entryId
 		raw := ibanNode.textValue()
 		// Camt053 checks non-empty IBAN string before constructing Iban.
 		if format.family != FamilyStatement || raw != "" {
-			iban, err := ParseIBAN(raw)
+			iban, err := r.ParseIBAN(raw)
 			if err != nil {
 				return nil, newRecordParseError(ErrInvalidIBAN, "RltdPties", "IBAN", recIdx, entryIdx)
 			}
@@ -986,7 +1009,7 @@ func (r *Reader) decodeBalance(balNode *xmlNode, format Format, recIdx int) (Bal
 	if r.strictValidation && ind != Credit && ind != Debit {
 		return Balance{}, false, newRecordParseError(ErrInvalidMessage, "Bal", "CdtDbtInd", recIdx, -1)
 	}
-	money, err := ParseMoney(amtNode.textValue(), ccy, ind)
+	money, err := r.xmlMoney(amtNode.textValue(), ccy, ind)
 	if err != nil {
 		return Balance{}, false, newRecordParseError(ErrInvalidAmount, "Bal", "Amt", recIdx, -1)
 	}
@@ -1049,7 +1072,7 @@ func (r *Reader) decodeEntry(
 	if r.strictValidation && ind != Credit && ind != Debit {
 		return Entry{}, newRecordParseError(ErrInvalidMessage, "Ntry", "CdtDbtInd", recIdx, entryIdx)
 	}
-	money, err := ParseMoney(amtNode.textValue(), ccy, ind)
+	money, err := r.xmlMoney(amtNode.textValue(), ccy, ind)
 	if err != nil {
 		return Entry{}, newRecordParseError(ErrInvalidAmount, "Ntry", "Amt", recIdx, entryIdx)
 	}
@@ -1124,7 +1147,7 @@ func (r *Reader) decodeEntry(
 	}
 
 	if chrgs := entryNode.child("Chrgs"); chrgs != nil {
-		decodedChrgs, chrgsErr := decodeCharges(chrgs, recIdx, entryIdx)
+		decodedChrgs, chrgsErr := r.decodeCharges(chrgs, recIdx, entryIdx)
 		if chrgsErr != nil {
 			return Entry{}, chrgsErr
 		}
@@ -1218,11 +1241,11 @@ func decodeBankTransactionCode(node *xmlNode) *BankTransactionCode {
 	return btc
 }
 
-func decodeCharges(chrgsNode *xmlNode, recIdx, entryIdx int) (*Charges, error) {
+func (r *Reader) decodeCharges(chrgsNode *xmlNode, recIdx, entryIdx int) (*Charges, error) {
 	charges := &Charges{}
 	if ttl := chrgsNode.child("TtlChrgsAndTaxAmt"); ttl != nil {
 		ccy, _ := ttl.attr("Ccy")
-		m, err := ParseMoney(ttl.textValue(), ccy, "")
+		m, err := r.xmlMoney(ttl.textValue(), ccy, "")
 		if err != nil {
 			return nil, newRecordParseError(ErrInvalidAmount, "Chrgs", "TtlChrgsAndTaxAmt", recIdx, entryIdx)
 		}
@@ -1233,7 +1256,7 @@ func decodeCharges(chrgsNode *xmlNode, recIdx, entryIdx int) (*Charges, error) {
 		if amt := rcrd.child("Amt"); amt != nil {
 			ccy, _ := amt.attr("Ccy")
 			ind := CreditDebitIndicator(rcrd.child("CdtDbtInd").textValue())
-			m, err := ParseMoney(amt.textValue(), ccy, ind)
+			m, err := r.xmlMoney(amt.textValue(), ccy, ind)
 			if err != nil {
 				return nil, newRecordParseError(ErrInvalidAmount, "Chrgs.Rcrd", "Amt", recIdx, entryIdx)
 			}
@@ -1378,7 +1401,7 @@ func (r *Reader) decodeTransactionDetail(
 	}
 
 	if chrgs := txNode.child("Chrgs"); chrgs != nil {
-		decodedChrgs, err := decodeCharges(chrgs, recIdx, entryIdx)
+		decodedChrgs, err := r.decodeCharges(chrgs, recIdx, entryIdx)
 		if err != nil {
 			return EntryTransactionDetail{}, err
 		}
@@ -1389,7 +1412,7 @@ func (r *Reader) decodeTransactionDetail(
 		if txAmt := amtDtls.child("TxAmt"); txAmt != nil {
 			if amt := txAmt.child("Amt"); amt != nil {
 				ccy, _ := amt.attr("Ccy")
-				m, err := ParseMoney(amt.textValue(), ccy, entryCdtDbtInd)
+				m, err := r.xmlMoney(amt.textValue(), ccy, entryCdtDbtInd)
 				if err != nil {
 					return EntryTransactionDetail{}, newRecordParseError(ErrInvalidAmount, "AmtDtls.TxAmt", "Amt", recIdx, entryIdx)
 				}
@@ -1400,7 +1423,7 @@ func (r *Reader) decodeTransactionDetail(
 
 	if amt := txNode.child("Amt"); amt != nil {
 		ccy, _ := amt.attr("Ccy")
-		m, err := ParseMoney(amt.textValue(), ccy, entryCdtDbtInd)
+		m, err := r.xmlMoney(amt.textValue(), ccy, entryCdtDbtInd)
 		if err != nil {
 			return EntryTransactionDetail{}, newRecordParseError(ErrInvalidAmount, "TxDtls", "Amt", recIdx, entryIdx)
 		}
@@ -1471,7 +1494,7 @@ func (r *Reader) decodeRelatedParty(
 		}
 	}
 
-	acct, err := decodeRelatedPartyAccount(acctNode, format, recIdx, entryIdx)
+	acct, err := r.decodeRelatedPartyAccount(acctNode, format, recIdx, entryIdx)
 	if err != nil {
 		return RelatedParty{}, err
 	}
@@ -1714,5 +1737,14 @@ func (r *Reader) decodeDateChoice(node *xmlNode, element string) (time.Time, err
 	if raw == "" {
 		raw = node.child("DtTm").textValue()
 	}
-	return parseCAMTDate(raw, r.dateLayout, element)
+	return r.readDate(raw, element, node.child("Dt").textValue() == "")
+}
+
+// XML Schema decimal permits a leading plus. Keep the standalone PHP syntax unchanged.
+func (r *Reader) xmlMoney(raw, code string, indicator CreditDebitIndicator) (Money, error) {
+	s := phpTrim(raw)
+	if len(s) > 1 && s[0] == '+' && (isDigit(s[1]) || s[1] == '.') {
+		s = s[1:]
+	}
+	return r.ParseMoney(s, code, indicator)
 }

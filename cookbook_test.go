@@ -1,19 +1,21 @@
 package camt_test
 
 import (
+	"math/big"
 	"testing"
 
 	"github.com/bowerbird-si/laravel-go-camt"
 )
 
-func reconcileStatement(xmlDoc string) (opening, netEntries, closing int64, balanced bool, err error) {
+func reconcileStatement(xmlDoc string) (opening, netEntries, closing *big.Int, balanced bool, err error) {
 	msg, err := camt.ParseString(xmlDoc)
 	if err != nil {
-		return 0, 0, 0, false, err
+		return nil, nil, nil, false, err
 	}
 	if len(msg.Records) == 0 {
-		return 0, 0, 0, false, camt.ErrInvalidMessage
+		return nil, nil, nil, false, camt.ErrInvalidMessage
 	}
+	opening, netEntries, closing = new(big.Int), new(big.Int), new(big.Int)
 	stmt := msg.Records[0]
 	for _, bal := range stmt.Balances {
 		switch bal.Type {
@@ -24,9 +26,9 @@ func reconcileStatement(xmlDoc string) (opening, netEntries, closing int64, bala
 		}
 	}
 	for entry := range msg.Entries() {
-		netEntries += entry.Amount.Amount()
+		netEntries.Add(netEntries, entry.Amount.Amount())
 	}
-	return opening, netEntries, closing, opening+netEntries == closing, nil
+	return opening, netEntries, closing, new(big.Int).Add(opening, netEntries).Cmp(closing) == 0, nil
 }
 
 func collectReferences(xmlDoc string) ([]string, error) {
@@ -87,7 +89,7 @@ func TestCookbookRecipes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reconcileStatement: %v", err)
 	}
-	if op != 10000 || net != -2750 || cl != 7250 || !balanced {
+	if op.Int64() != 10000 || net.Int64() != -2750 || cl.Int64() != 7250 || !balanced {
 		t.Fatalf("unexpected reconciliation: op=%d net=%d cl=%d balanced=%v", op, net, cl, balanced)
 	}
 

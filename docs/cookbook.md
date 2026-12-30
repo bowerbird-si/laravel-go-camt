@@ -4,19 +4,20 @@ End-to-end recipes for reconciling camt.053 statement balances, importing CAMT X
 
 ## Reconcile statement balances with exact minor units
 
-Verify that a `camt.053` statement's opening balance plus all booked entries equals its closing balance without floating-point rounding drift.
+Import `math/big`. Verify that a `camt.053` statement's opening balance plus all booked entries equals its closing balance without floating-point rounding drift.
 
 ### Complete code
 
 ```go
-func reconcileStatement(xmlDoc string) (opening, netEntries, closing int64, balanced bool, err error) {
+func reconcileStatement(xmlDoc string) (opening, netEntries, closing *big.Int, balanced bool, err error) {
 	msg, err := camt.ParseString(xmlDoc)
 	if err != nil {
-		return 0, 0, 0, false, err
+		return nil, nil, nil, false, err
 	}
 	if len(msg.Records) == 0 {
-		return 0, 0, 0, false, camt.ErrInvalidMessage
+		return nil, nil, nil, false, camt.ErrInvalidMessage
 	}
+	opening, netEntries, closing = new(big.Int), new(big.Int), new(big.Int)
 	stmt := msg.Records[0]
 	for _, bal := range stmt.Balances {
 		switch bal.Type {
@@ -27,15 +28,15 @@ func reconcileStatement(xmlDoc string) (opening, netEntries, closing int64, bala
 		}
 	}
 	for entry := range msg.Entries() {
-		netEntries += entry.Amount.Amount()
+		netEntries.Add(netEntries, entry.Amount.Amount())
 	}
-	return opening, netEntries, closing, opening+netEntries == closing, nil
+	return opening, netEntries, closing, new(big.Int).Add(opening, netEntries).Cmp(closing) == 0, nil
 }
 ```
 
 ### How it works and pitfalls
 
-- `Money.Amount()` returns signed `int64` minor units where `DBIT` entries are already negative, so summing across `msg.Entries()` requires no manual sign checks.
+- `Money.Amount()` returns signed 128-bit minor units where `DBIT` entries are already negative, so summing across `msg.Entries()` requires no manual sign checks.
 - Always confirm all balances and entries share the same `Currency()` before summing across mixed-currency statements.
 
 ## Import CAMT uploads in a Laravel route

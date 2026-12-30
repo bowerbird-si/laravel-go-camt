@@ -28,8 +28,13 @@ type IBAN struct {
 //
 // Mirrors PHP Genkgo\Camt\Iban::__construct().
 func ParseIBAN(raw string) (IBAN, error) {
+	return defaultReader.ParseIBAN(raw)
+}
+
+// ParseIBAN checks an account against this reader's country table, as in r.ParseIBAN(raw).
+func (r *Reader) ParseIBAN(raw string) (IBAN, error) {
 	normalized := normalizeIBAN(raw)
-	if !hasIBANStructure(normalized) {
+	if !r.hasIBANStructure(normalized) {
 		return IBAN{}, newParseError(ErrInvalidIBAN, "IBAN", "format")
 	}
 	if ibanMod97(normalized) != 1 {
@@ -110,7 +115,7 @@ func normalizeIBAN(raw string) string {
 // hasIBANStructure reports whether normalized IBAN has two upper-case letters,
 // two digits, a country of the registry, that country's length, and a BBAN that
 // follows its structure. The checksum is not looked at.
-func hasIBANStructure(norm string) bool {
+func (r *Reader) hasIBANStructure(norm string) bool {
 	if len(norm) < 15 || len(norm) > 34 {
 		return false
 	}
@@ -118,6 +123,9 @@ func hasIBANStructure(norm string) bool {
 		return false
 	}
 	country, ok := ibanRegistry[norm[:2]]
+	if !ok {
+		country, ok = r.countries[norm[:2]]
+	}
 	if !ok || len(norm) != int(country.length) {
 		return false
 	}

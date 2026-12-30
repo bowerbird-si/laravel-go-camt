@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"strings"
-	"unicode/utf8"
 )
 
 // xmlNode is a lightweight bounded representation of an XML subtree used while
@@ -103,23 +102,13 @@ func newBoundedXMLReader(data []byte, limits Limits) (*boundedXMLReader, error) 
 	if uint64(len(data)) > limits.MaxBytes {
 		return nil, ErrInputTooLarge
 	}
-	// Strip UTF-8 BOM if present.
-	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
-	if !utf8.Valid(data) {
-		return nil, ErrInvalidEncoding
+	data, err := decodeXML(data, limits.MaxBytes)
+	if err != nil {
+		return nil, err
 	}
 	// The exception: a reference to a surrogate is read as U+FFFD instead of being refused.
 	if hasSurrogateReference(data) {
 		return nil, newParseError(ErrInvalidXML, "", "character")
-	}
-	// encoding/xml reads XML 1.0 only. A document that declares 1.1 is read with the 1.0 rules,
-	// which give the same text unless it uses 1.1's extra line ends.
-	if declaration := leadingDeclaration(data); len(declaration) > 0 {
-		older := bytes.ReplaceAll(declaration, []byte(`version="1.1"`), []byte(`version="1.0"`))
-		older = bytes.ReplaceAll(older, []byte(`version='1.1'`), []byte(`version='1.0'`))
-		if !bytes.Equal(older, declaration) {
-			data = append(append(make([]byte, 0, len(data)), older...), data[len(declaration):]...)
-		}
 	}
 	input := &xmlInput{Reader: bytes.NewReader(data)}
 	dec := xml.NewDecoder(input)
@@ -127,8 +116,7 @@ func newBoundedXMLReader(data []byte, limits Limits) (*boundedXMLReader, error) 
 	// Disallow custom entity resolution; only XML's 5 built-in entities and
 	// numeric character references are allowed.
 	dec.Entity = map[string]string{}
-	// The bytes are UTF-8 whatever the declaration says, as in the Rust port: a file in another
-	// encoding is not valid UTF-8 and was refused above.
+	// decodeXML already converted the input.
 	dec.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
 	return &boundedXMLReader{
 		dec:    dec,
@@ -169,7 +157,7 @@ func leadingDeclaration(data []byte) []byte {
 	if len(data) == 5 || (data[5] != ' ' && data[5] != '\t' && data[5] != '\r' && data[5] != '\n') {
 		return nil
 	}
-	head := data[:min(len(data), 512)]
+	head := data
 	end := bytes.Index(head, []byte("?>"))
 	if end < 0 {
 		return nil

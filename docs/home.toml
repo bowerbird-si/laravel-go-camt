@@ -8,7 +8,7 @@ text = "Supports camt.052 (v01, v02, v04, v06, v08), camt.053 (v02, v03, v04, v0
 
 [[feature]]
 title = "Exact decimal money"
-text = "Replaces moneyphp/money with signed int64 ISO 4217 minor units and an embedded currency subunit table—zero floating-point arithmetic."
+text = "Replaces moneyphp/money with signed 128-bit ISO 4217 minor units and an embedded currency subunit table—zero floating-point arithmetic."
 
 [[feature]]
 title = "Native IBAN validation"

@@ -38,7 +38,7 @@ func validIBANsIn(line string) []string {
 			end++
 		}
 		candidate := normalizeIBAN(line[body:end])
-		if hasIBANStructure(candidate) && ibanMod97(candidate) == 1 {
+		if defaultReader.hasIBANStructure(candidate) && ibanMod97(candidate) == 1 {
 			found = append(found, candidate)
 		}
 		i = end - 1

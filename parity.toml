@@ -49,8 +49,9 @@ id = "config.xsd_validation"
 upstream = "Config::disableXsdValidation() / Config::getXsdValidation() and XSD validation on decode"
 status = "diverged"
 core = true
-reason = "PHP validates a document with libxml2 against the bundled ISO 20022 XSD files. The port checks the same required elements and value formats in pure Go, without the XSD files or a C library. It never refuses a document the XSD accepts, except a camt.052 or camt.053 record of the .001.08 formats without CreDtTm, which PHP's own decoders cannot read, and a `LastPgInd` with whitespace around its value, which the XSD reads but the port refuses in strict mode (known limitation, issue #6). It does not check the order of elements, the number of times an element may repeat, maximum text lengths, every lexical form (a lower-case currency code, a status with spaces around it, a date-time with a lower-case `t`, a second 60 or an hour 24 that is not midnight, a date where the XSD wants a date-time) or that an amount is not negative, so a document PHP rejects with an XSD error may parse. With validation off, the port reads what PHP's decoders read: no balances, an entry without status, a statement without an account."
+reason = "Strict mode checks required fields, group header order and counts, header text lengths, copy codes and the date syntax of creation times, periods, balances and entry dates. It does not validate every nested sequence, length or code list. PHP uses the full ISO 20022 schemas. The .001.08 schemas allow a missing record CreDtTm even for reports and statements, where PHP requires it. The reader follows the schemas."
 tests = [
+  "reader_extensions_test.go::TestHeaderSchema",
   "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/config-disable-xsd",
   "testdata/conformance/config_and_reader.json#config-disable-xsd",
   "conformance_test.go::TestPHPConformanceFixtures/config_and_reader/reader-xsd-invalid-rejected",
@@ -147,8 +148,9 @@ id = "reader.xml_hardening"
 upstream = "Reader::readString() and Reader::readFile() on untrusted XML, where PHP uses libxml2 (DOMDocument and SimpleXMLElement)"
 status = "diverged"
 core = true
-reason = "Every <!DOCTYPE> directive and every entity reference but XML's five predefined ones and a character reference is rejected, characters XML 1.0 forbids and content outside the root element are refused, and the input must be UTF-8; libxml2 reads a DTD, expands the entities it defines and honours a declared encoding. Limits bound the bytes, depth, element count, text and attribute size and the numbers of records, entries and transaction details, and the reader never recurses on the document."
+reason = "Every <!DOCTYPE> directive and every entity reference but XML's five predefined ones and a character reference is rejected, characters XML 1.0 forbids and content outside the root element are refused, and only UTF-8, ASCII and ISO-8859-1 are supported. libxml2 reads a DTD, expands the entities it defines and honours a declared encoding. Limits bound the bytes, depth, element count, text and attribute size and the numbers of records, entries and transaction details, and the reader never recurses on the document."
 tests = [
+  "reader_extensions_test.go::TestDeclaredEncodingAndLimit",
   "decoder_test.go::TestSecurityLimitsAndUnsafeXML",
   "php_parity_test.go::TestOnlyWellFormedXMLIsRead",
   "conformance_test.go::TestPHPConformanceFixtures/camt053/camt053-xml-comment-control-char",
@@ -393,6 +395,7 @@ upstream = "Iban validation/normalisation/equals and DTO\\IbanAccount (IBAN + op
 status = "covered"
 core = true
 tests = [
+  "reader_extensions_test.go::TestReaderRegistrations",
   "iban_test.go::TestParseIBANNormalisesLikePHP",
   "iban_test.go::TestIBANRefusesTheWrongBBANStructure",
   "conformance_test.go::TestPHPConformanceFixtures/utilities/iban-valid-be",
@@ -456,8 +459,9 @@ id = "money.factory"
 upstream = "Util\\MoneyFactory exact decimal money parsing, ISO 4217 currency subunits, CRDT/DBIT sign handling"
 status = "diverged"
 core = true
-reason = "The port parses the same amount syntax into exact int64 minor units. PHP negates a debit through a float, (string) ((float) $amount * -1), which rounds amounts with more than 14 significant digits and fails for very large ones; the port negates exactly. The same float lets 1e5 or +10.00 through in PHP for a debit, where the port refuses it. An empty amount is an error where PHP, with validation off, returns a zero Money, and an amount is bounded by int64 where PHP keeps longer ones as strings."
+reason = "The XML reader accepts a leading plus on decimals, including credits where PHP refuses it. The standalone parser follows PHP syntax and parses amounts into exact signed 128-bit minor units. PHP negates a debit through a float, (string) ((float) $amount * -1), which rounds amounts with more than 14 significant digits and fails for very large ones; the port negates exactly. The same float lets 1e5 through in PHP for a debit, where the port refuses it. An empty amount is an error where PHP, with validation off, returns a zero Money, and an amount is bounded by the signed 128-bit range where PHP keeps longer ones as strings."
 tests = [
+  "reader_extensions_test.go::TestSigned128",
   "money_test.go::TestParseMoney",
   "money_test.go::TestParseMoneyErrors",
   "conformance_test.go::TestPHPConformanceFixtures/utilities/money-eur-credit",
